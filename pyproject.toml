@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "beam-remote"
+dynamic = ["version"]
+description = "Work on remote hosts with your local editor"
+readme = "README.md"
+requires-python = ">=3.6"
+authors = [{ name = "Paul Fultz II" }]
+keywords = ["ssh", "mosh", "remote", "editor", "rsync"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development",
+    "Topic :: Utilities",
+]
+
+[project.scripts]
+beam = "beam_remote.cli:run"
+
+[tool.setuptools]
+packages = ["beam_remote"]
+
+[tool.setuptools.dynamic]
+version = { attr = "beam_remote.remote.VERSION" }

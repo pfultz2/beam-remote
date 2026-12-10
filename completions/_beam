@@ -1,0 +1,99 @@
+#compdef beam
+
+# _ssh_hosts is not used because it skips ~/.ssh/config hosts whenever _hosts finds a match
+(( $+functions[_beam_hosts] )) ||
+_beam_hosts() {
+    local -a config_hosts expl
+    local key value ret=1
+    if [[ -r ~/.ssh/config ]]; then
+        while read -r key value; do
+            [[ $key == (#i)host ]] && config_hosts+=(${${=value}:#*[*?!]*})
+        done < ~/.ssh/config
+    fi
+    _hosts "$@" && ret=0
+    _wanted hosts expl host compadd -M 'm:{a-zA-Z}={A-Za-z} r:|.=* r:|=*' "$@" -a config_hosts && ret=0
+    return ret
+}
+
+local curcontext=$curcontext state line ret=1
+typeset -A opt_args
+
+_arguments -C \
+    '(- *)'{-h,--help}'[show help]' \
+    '(- *)'{-V,--version}'[show version]' \
+    '1:command:->command' \
+    '*::argument:->argument' && ret=0
+
+case $state in
+    command)
+        local -a commands=(
+            'ssh:connect with ssh'
+            'et:connect with Eternal Terminal'
+            'mosh:connect with mosh, with the tunnel over et'
+            'open:open files in the local editor'
+            'pull:copy from the other side to this one'
+            'push:copy from this side to the other one'
+            'browse:open a URL or file in the local browser'
+            'watch:push files to the remote host as they are saved'
+            'clangd:run clangd on the remote host with path mappings'
+            'status:show the session or the local settings'
+            'env:print exports to attach a shell to the latest session'
+        )
+        _describe -t commands command commands && ret=0
+        ;;
+    argument)
+        case $words[1] in
+            ssh|et|mosh)
+                local -a opts=(
+                    '(-d --directory)'{-d+,--directory=}'[directory to start in on the remote host]:directory'
+                    '(-e --editor)'{-e+,--editor=}'[editor preset or command]:editor:(code cursor zed zeditor subl codium windsurf clion idea pycharm goland rustrover emacsclient mate kate)'
+                    '(-p --port)'{-p+,--port=}'[TCP port for the remote end of the tunnel]:port'
+                    '--rmate[also forward the rmate port]'
+                    '--no-watch[do not push files when they are saved]'
+                    '1:host:_beam_hosts'
+                )
+                [[ $words[1] == ssh ]] && opts+=('--socket[tunnel through a unix socket]')
+                [[ $words[1] != ssh ]] && opts+=('--et=[et command]:command')
+                [[ $words[1] == mosh ]] && opts+=(
+                    '--mosh=[mosh command]:command'
+                    '(-J --jump-host)'{-J+,--jump-host=}'[run mosh from this host]:host:_beam_hosts'
+                )
+                _arguments $opts && ret=0
+                ;;
+            open)
+                _arguments \
+                    '(-l --line)'{-l+,--line=}'[line to go to]:line' \
+                    '(-c --col)'{-c+,--col=}'[column to go to]:column' \
+                    '(-w --wait)'{-w,--wait}'[wait for the file to be closed]' \
+                    '--local[use the editor on this machine]' \
+                    '*:file:_files' && ret=0
+                ;;
+            pull|push)
+                _arguments \
+                    '(-d --delete)'{-d,--delete}'[delete files missing from the source]' \
+                    '(-a --all)'{-a,--all}'[include files that are normally excluded]' \
+                    '(-q --quiet)'{-q,--quiet}'[less output]' \
+                    '(-s --shallow)'{-s,--shallow}'[only sync the top directory]' \
+                    '(-n --dry-run)'{-n,--dry-run}'[show what would be copied]' \
+                    '--local[ignore the session]' \
+                    '*:file:_files' && ret=0
+                ;;
+            browse)
+                _arguments '--local[ignore the session]' '*:url or file:_files' && ret=0
+                ;;
+            watch)
+                _arguments \
+                    '(-i --interval)'{-i+,--interval=}'[seconds between checks]:seconds' \
+                    '1:directory:_files -/' && ret=0
+                ;;
+            status)
+                _arguments '--local[show the settings on this machine]' && ret=0
+                ;;
+            clangd)
+                _arguments '*::clangd command:_normal' && ret=0
+                ;;
+        esac
+        ;;
+esac
+
+return ret
