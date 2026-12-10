@@ -27,6 +27,14 @@ SH_WRAPPER = (
     'cd "$2" 2>/dev/null; exec "${SHELL:-/bin/sh}" -il'
 ) % NAME
 
+# sshd leaves the forwarded socket($3) behind when the connection closes. This
+# goes in front of SH_WRAPPER, where $$ is the process that becomes the login
+# shell. It is a new sh so that `ps` doesn't show the bootstrap's arguments.
+SOCKET_CLEANUP = (
+    'sh -c "trap \'\' HUP TSTP; trap \'rm -f $3\' EXIT; trap exit TERM; '
+    'while kill -0 $$; do sleep 5; done" </dev/null >/dev/null 2>&1 & '
+)
+
 
 class ClientGone(Exception):
     pass
@@ -121,7 +129,10 @@ class Session(object):
     def bootstrap(self, addr, cwd, wait, rmate):
         code = re.sub(r'(?m)^#.*\n', '', source('bootstrap.py').decode())
         code = zlib.compress(code.replace('@NAME@', NAME).encode(), 9)
-        return ['sh', '-c', SH_WRAPPER, NAME, base64.b64encode(code).decode(), cwd or '',
+        wrapper = SH_WRAPPER
+        if str(addr).startswith('/'):
+            wrapper = SOCKET_CLEANUP + wrapper
+        return ['sh', '-c', wrapper, NAME, base64.b64encode(code).decode(), cwd or '',
                 str(addr), self.key, self.script_sha, self.cfg.get('remote_bin') or '',
                 json.dumps(self.remote_env(rmate), separators=(',', ':')), str(wait)]
 
