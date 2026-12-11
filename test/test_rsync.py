@@ -1,10 +1,9 @@
 import os
 import shutil
-import subprocess
 
 import pytest
 
-from beam_remote.rsync import Rsync, remote_isdir, rsync_protects_args, stream
+from beam_remote.rsync import Rsync, remote_isdir, stream
 
 pytestmark = pytest.mark.skipif(not shutil.which('rsync'), reason='needs rsync')
 
@@ -17,28 +16,6 @@ def rsync(cfg):
 @pytest.fixture
 def out():
     return []
-
-
-@pytest.mark.parametrize('version, expected', [
-    ('rsync  version 3.2.4  protocol version 31', True),
-    ('rsync  version v3.3.0  protocol version 31', True),
-    ('rsync  version 3.2.3  protocol version 31', False),
-    ('rsync  version 2.6.9  protocol version 29', False),
-    ('openrsync: protocol version 29\nrsync version 3.2.4 compatible', False),
-    ('', False),
-])
-def test_protects_args(monkeypatch, version, expected):
-    monkeypatch.setattr(subprocess, 'check_output', lambda *args, **kw: version)
-    assert rsync_protects_args('rsync') is expected
-    monkeypatch.setenv('RSYNC_OLD_ARGS', '1')
-    assert rsync_protects_args('rsync') is False
-
-
-def test_remote_quoting(rsync):
-    rsync.protects_args = True
-    assert rsync.remote('devbox', '/a b') == 'devbox:/a b'
-    rsync.protects_args = False
-    assert rsync.remote('devbox', '/a b') == "devbox:'/a b'"
 
 
 @pytest.mark.parametrize('name', ['a.txt', "it's a $HOME *.txt"])

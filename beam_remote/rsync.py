@@ -1,5 +1,4 @@
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -9,11 +8,11 @@ from .remote import die
 from .util import relay, shell_join, split_cmd
 
 
-def stream(cmd, sink=None, input=None):
+def stream(cmd, sink=None, input=None, env=None):
     """Run cmd, sending its output to sink, or to the terminal if sink is None."""
     if sink is None and input is None:
-        return subprocess.call(cmd)
-    p = subprocess.Popen(cmd,
+        return subprocess.call(cmd, env=env)
+    p = subprocess.Popen(cmd, env=env,
                          stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
                          stdout=subprocess.PIPE if sink else None,
                          stderr=subprocess.STDOUT if sink else None)
@@ -30,21 +29,6 @@ def stream(cmd, sink=None, input=None):
     return p.wait()
 
 
-def rsync_protects_args(exe):
-    """rsync 3.2.4+ escapes remote paths itself; older ones need quoting."""
-    if os.environ.get('RSYNC_OLD_ARGS'):
-        return False
-    try:
-        out = subprocess.check_output([exe, '--version'], stderr=subprocess.STDOUT,
-                                      universal_newlines=True)
-    except (OSError, subprocess.CalledProcessError):
-        return False
-    if 'openrsync' in out:
-        return False
-    m = re.search(r'version\s+v?(\d+)\.(\d+)\.(\d+)', out)
-    return bool(m) and tuple(int(x) for x in m.groups()) >= (3, 2, 4)
-
-
 class Rsync:
     def __init__(self, cfg, ssh=None):
         self.exe = shutil.which('rsync')
@@ -52,10 +36,12 @@ class Rsync:
             die('rsync is not installed')
         self.ssh = ssh
         self.exclude = list(cfg.get('exclude') or [])
-        self.protects_args = rsync_protects_args(self.exe)
+        # Newer versions escape remote paths themselves unless this is set. Some distros
+        # have backported that, so the version doesn't tell which ones do.
+        self.env = dict(os.environ, RSYNC_OLD_ARGS='1')
 
     def remote(self, host, path):
-        return '%s:%s' % (host, path if self.protects_args else shlex.quote(path))
+        return '%s:%s' % (host, shlex.quote(path))
 
     def base(self):
         cmd = [self.exe, '--times', '--compress']
@@ -82,7 +68,7 @@ class Rsync:
                     cmd += ['--exclude', pattern]
             if not src.endswith('/'):
                 src += '/'
-        rc = stream(cmd + [src, dst], sink)
+        rc = stream(cmd + [src, dst], sink, env=self.env)
         # 24 means files vanished while transferring, which is fine
         return 0 if rc == 24 else rc
 
@@ -108,7 +94,7 @@ class Rsync:
         cmd = self.base() + flags + ['--no-implied-dirs', '--files-from=-',
                                      base + '/', self.remote(host, '/')]
         names = ''.join(os.path.relpath(f, base) + '\n' for f in files)
-        rc = stream(cmd, sink or (lambda text: None), input=names.encode())
+        rc = stream(cmd, sink or (lambda text: None), input=names.encode(), env=self.env)
         return 0 if rc == 24 else rc
 
 
