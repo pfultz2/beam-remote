@@ -231,11 +231,24 @@ class TestBootstrap:
         assert out.endswith('/.cache/beam/bin/beam open -w|\n')
 
     def test_shell_starts_without_a_connection(self, run):
+        # Closed first, since macOS drops connections to a bound port instead of refusing them
         with socket.socket() as unused:
             unused.bind(('127.0.0.1', 0))
-            code, out, err = run('echo shell; exit 3', addr=unused.getsockname()[1])
+            port = unused.getsockname()[1]
+        code, out, err = run('echo shell; exit 3', addr=port)
         assert (code, out) == (3, 'shell\n')
         assert 'nothing is listening' in err
+
+    def test_shell_starts_if_the_connection_hangs(self, run):
+        # With the backlog full, new connections get no answer, like with a firewall that drops them
+        with socket.socket() as server:
+            server.bind(('127.0.0.1', 0))
+            server.listen(0)
+            port = server.getsockname()[1]
+            with socket.create_connection(('127.0.0.1', port)):
+                code, out, err = run('echo shell; exit 3', addr=port)
+        assert (code, out) == (3, 'shell\n')
+        assert 'connecting to %d timed out' % port in err
 
     def test_shell_starts_with_the_wrong_key(self, session, run, installed, monkeypatch):
         bootstrap = session.bootstrap

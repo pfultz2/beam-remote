@@ -21,10 +21,12 @@ def connect():
                 s = socket.socket(socket.AF_UNIX)
                 s.connect(addr)
             else:
-                s = socket.create_connection(('127.0.0.1', int(addr)))
+                s = socket.create_connection(('127.0.0.1', int(addr)), 5)
             return s
-        except OSError:
+        except OSError as e:
             if time.time() > end:
+                if isinstance(e, socket.timeout):
+                    raise OSError('connecting to %s timed out' % addr)
                 raise OSError('nothing is listening on ' + addr)
             time.sleep(0.2)
 try:
