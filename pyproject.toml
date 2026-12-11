@@ -28,3 +28,23 @@ packages = ["beam_remote"]
 
 [tool.setuptools.dynamic]
 version = { attr = "beam_remote.remote.VERSION" }
+
+[tool.pylint.main]
+py-version = "3.6"
+
+[tool.pylint."messages control"]
+disable = [
+    "consider-using-f-string",
+    "consider-using-with",
+    "design",
+    "missing-docstring",
+]
+
+[tool.pylint.refactoring]
+never-returning-functions = ["sys.exit", "os.execvp", "beam_remote.remote.die"]
+
+[tool.pylint.similarities]
+min-similarity-lines = 8
+
+[tool.pylint.variables]
+allowed-redefined-builtins = ["all", "input"]

@@ -5,7 +5,7 @@ from .remote import die, under
 from .util import Error, tilde
 
 
-class Mirror(object):
+class Mirror:
     """Maps remote paths to local ones: ~/remote/HOST/PATH, or a mount."""
 
     def __init__(self, cfg):

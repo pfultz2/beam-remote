@@ -45,7 +45,7 @@ def rsync_protects_args(exe):
     return bool(m) and tuple(int(x) for x in m.groups()) >= (3, 2, 4)
 
 
-class Rsync(object):
+class Rsync:
     def __init__(self, cfg, ssh=None):
         self.exe = shutil.which('rsync')
         if not self.exe:

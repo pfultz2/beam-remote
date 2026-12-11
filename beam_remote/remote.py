@@ -67,7 +67,7 @@ def session_file():
 
 def read_session_file():
     try:
-        with open(session_file()) as f:
+        with open(session_file(), encoding='utf-8') as f:
             data = json.load(f)
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):
@@ -202,7 +202,8 @@ def sync_parser(direction, description):
     ap.add_argument('-a', '--all', action='store_true',
                     help='include files that are normally excluded')
     ap.add_argument('-q', '--quiet', action='store_true', help='less output')
-    ap.add_argument('-s', '--shallow', action='store_true', help="don't descend into subdirectories")
+    ap.add_argument('-s', '--shallow', action='store_true',
+                    help="don't descend into subdirectories")
     ap.add_argument('-n', '--dry-run', action='store_true', help='show what would be copied')
     return ap
 

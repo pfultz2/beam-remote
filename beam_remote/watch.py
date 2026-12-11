@@ -13,7 +13,7 @@ WATCH_IGNORE = [
 ]
 
 
-class Patterns(object):
+class Patterns:
     """Name patterns in rsync's --exclude style; a trailing / means directories."""
 
     def __init__(self, patterns):
@@ -29,7 +29,7 @@ class Patterns(object):
         return any(fnmatch.fnmatchcase(name, p) for p in pats)
 
 
-class Watcher(object):
+class Watcher:
     """Polls the mirror paths that were opened and pushes files that change.
 
     Polling keeps it independent of the editor: anything that writes to the
@@ -69,9 +69,10 @@ class Watcher(object):
             for root in self.roots:
                 if under(path, root) is not None or under(root, path) is not None:
                     self.roots[root] = self.scan(root)
-            for synced in [p for p in self.conflicts | set(self.pending) if under(p, path) is not None]:
-                self.conflicts.discard(synced)
-                self.pending.pop(synced, None)
+            for synced in self.conflicts | set(self.pending):
+                if under(synced, path) is not None:
+                    self.conflicts.discard(synced)
+                    self.pending.pop(synced, None)
 
     def remote_name(self, path):
         return '/' + os.path.relpath(path, self.base)
@@ -158,7 +159,7 @@ class Watcher(object):
         while not self._stop.wait(self.interval):
             try:
                 self.poll()
-            except Exception:
+            except Exception:  # pylint: disable=broad-exception-caught
                 self.log.exception('watcher failed')
 
     def stop(self):
@@ -167,5 +168,5 @@ class Watcher(object):
             self._thread.join()
         try:
             self.poll(force=True)
-        except Exception:
+        except Exception:  # pylint: disable=broad-exception-caught
             self.log.exception('watcher failed')

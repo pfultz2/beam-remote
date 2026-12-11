@@ -103,7 +103,7 @@ def fill(template, values):
     return out
 
 
-class Editor(object):
+class Editor:
     def __init__(self, name, spec):
         self.name = name
         self.spec = spec
@@ -190,7 +190,7 @@ def launch(cmd, sink, wait=False):
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, start_new_session=True)
     except OSError as e:
-        raise Error('cannot run %s: %s' % (cmd[0], e.strerror))
+        raise Error('cannot run %s: %s' % (cmd[0], e.strerror)) from e
     if wait:
         relay(p, sink)
         return p.wait()

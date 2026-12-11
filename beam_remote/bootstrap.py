@@ -2,12 +2,15 @@
 # local side, installs remote.py if the cached copy doesn't match, sets up the
 # environment and then execs the login shell. It is sent as source before
 # remote.py is there, so it can't use anything else in the package.
+# pylint: disable=multiple-imports,invalid-name,redefined-outer-name
+# pylint: disable=raise-missing-from,broad-exception-caught
 import hashlib, hmac, json, os, socket, sys, time
 cwd, addr, key, sha, bindir, extra, wait = sys.argv[2:9]
 name = '@NAME@'
 env = os.environ
 def say(msg):
     sys.stderr.write('%s: %s\n' % (name, msg))
+    sys.stderr.flush()
 def sign(*parts):
     return hmac.new(key.encode(), ':'.join(parts).encode(), hashlib.sha256).hexdigest()
 def connect():

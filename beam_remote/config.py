@@ -44,7 +44,7 @@ def load_config():
     path = config_file()
     if os.path.exists(path):
         try:
-            with open(path) as f:
+            with open(path, encoding='utf-8') as f:
                 user = json.load(f)
         except (OSError, ValueError) as e:
             die('cannot read %s: %s' % (path, e))

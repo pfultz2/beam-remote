@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import time
+import webbrowser
 
 from .config import config_file, load_config
 from .connect import cmd_connect
@@ -99,7 +100,6 @@ def cmd_browse(argv):
         if cmd:
             code = subprocess.call(cmd) or code
         else:
-            import webbrowser
             if not webbrowser.open(target):
                 die('no browser found')
     return code
@@ -175,7 +175,7 @@ def cmd_clangd(argv):
     conf = {}
     conf_path = os.path.join(root, 'clangd.json')
     if os.path.exists(conf_path):
-        with open(conf_path) as f:
+        with open(conf_path, encoding='utf-8') as f:
             conf = json.load(f)
     command = argv or split_cmd(conf.get('command') or ['clangd'])
     image = conf.get('image')
@@ -197,6 +197,7 @@ def cmd_clangd(argv):
     else:
         cmd = command
     sys.stderr.write(shell_join(cmd) + '\n')
+    sys.stderr.flush()
     try:
         os.execvp(cmd[0], cmd)
     except OSError as e:

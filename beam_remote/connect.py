@@ -63,7 +63,8 @@ def cmd_connect(kind, argv):
         prog='%s %s' % (NAME, kind),
         description=CONNECT_HELP[kind] + ' Arguments after -- are passed to %s.' % kind)
     ap.add_argument('host', nargs='?',
-                    help='host to connect to (default: the host of the mirror directory you are in)')
+                    help='host to connect to (default: the host of the mirror directory you '
+                         'are in)')
     ap.add_argument('-d', '--directory',
                     help='directory to start in on the remote (default: the one matching the '
                          'mirror directory you are in)')
@@ -92,7 +93,8 @@ def cmd_connect(kind, argv):
         here_host, here_path = mirror.locate(cwd)
         host = args.host or here_host
         if not host:
-            die('no host given, and %s is not in the mirror (%s)' % (tilde(cwd), tilde(mirror.root)))
+            die('no host given, and %s is not in the mirror (%s)'
+                % (tilde(cwd), tilde(mirror.root)))
         directory = args.directory
         if directory is None and host == here_host:
             directory = here_path

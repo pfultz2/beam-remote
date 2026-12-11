@@ -9,6 +9,7 @@ import secrets
 import socket
 import socketserver
 import threading
+import webbrowser
 import zlib
 
 from .config import config_file
@@ -40,7 +41,7 @@ class ClientGone(Exception):
     pass
 
 
-class Reply(object):
+class Reply:
     def __init__(self, wfile):
         self.wfile = wfile
 
@@ -48,8 +49,8 @@ class Reply(object):
         try:
             self.wfile.write((json.dumps(msg) + '\n').encode())
             self.wfile.flush()
-        except OSError:
-            raise ClientGone()
+        except OSError as e:
+            raise ClientGone() from e
 
     def out(self, text):
         self.send(out=text)
@@ -72,7 +73,7 @@ def source(name):
     return pkgutil.get_data(__package__, name)
 
 
-class Session(object):
+class Session:
     """Serves requests from the helper running on the remote host."""
 
     def __init__(self, cfg, mirror, host, editor, log, ssh, transport, watch=True):
@@ -303,13 +304,12 @@ class Session(object):
             if cmd:
                 code = launch(cmd, reply.out) or code
             else:
-                import webbrowser
                 if not webbrowser.open(target):
                     reply.err('%s: no browser found on %s\n' % (NAME, socket.gethostname()))
                     code = 1
         return code
 
-    def do_status(self, req, reply):
+    def do_status(self, _req, reply):
         lines = [
             'session   %s over %s, from %s' % (self.host, self.transport, socket.gethostname()),
             'editor    %s' % (self.editor.describe() if self.editor else 'none'),

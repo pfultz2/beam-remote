@@ -5,6 +5,7 @@ import shlex
 import sys
 import threading
 import time
+import traceback
 
 from .remote import under
 
@@ -23,7 +24,7 @@ def split_cmd(cmd):
     try:
         return shlex.split(cmd or '')
     except ValueError as e:
-        raise Error('cannot parse command %r: %s' % (cmd, e))
+        raise Error('cannot parse command %r: %s' % (cmd, e)) from e
 
 
 def tilde(path):
@@ -52,7 +53,7 @@ def relay(p, sink):
         p.stdout.close()
 
 
-class Log(object):
+class Log:
     """Session log. The terminal belongs to the remote shell, so a running
     session writes here instead of printing."""
 
@@ -68,7 +69,7 @@ class Log(object):
                     os.replace(path, path + '.old')
             except OSError:
                 pass
-            self.f = open(path, 'a', buffering=1)
+            self.f = open(path, 'a', buffering=1, encoding='utf-8')
 
     def __call__(self, msg):
         msg = msg.rstrip('\n')
@@ -80,5 +81,4 @@ class Log(object):
                 sys.stdout.flush()
 
     def exception(self, msg):
-        import traceback
         self('%s\n%s' % (msg, traceback.format_exc()))

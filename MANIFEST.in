@@ -1,1 +1,3 @@
 include completions/_beam completions/beam.bash
+include tox.ini
+recursive-include test *.py
