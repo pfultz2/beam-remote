@@ -1,20 +1,9 @@
-import json
 import shutil
 
 import pytest
 
 from beam_remote.cli import main
 from beam_remote.connect import rmate_ports, safe_name
-
-
-@pytest.fixture
-def config(tmp_path, fake_ssh, monkeypatch):
-    def write(**settings):
-        path = tmp_path / 'config.json'
-        path.write_text(json.dumps(dict({'ssh': fake_ssh, 'editor': 'true {file}'}, **settings)))
-        monkeypatch.setenv('BEAM_CONFIG', str(path))
-    write()
-    return write
 
 
 @pytest.fixture

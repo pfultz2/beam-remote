@@ -34,7 +34,7 @@ class Rsync:
         self.exe = shutil.which('rsync')
         if not self.exe:
             die('rsync is not installed')
-        self.ssh = ssh
+        self.ssh = ssh or split_cmd(cfg['ssh'])
         self.exclude = list(cfg.get('exclude') or [])
         # Newer versions escape remote paths themselves unless this is set. Some distros
         # have backported that, so the version doesn't tell which ones do.
@@ -43,16 +43,20 @@ class Rsync:
     def remote(self, host, path):
         return '%s:%s' % (host, shlex.quote(path))
 
-    def base(self):
+    def isdir(self, host, rpath):
+        return subprocess.call(self.ssh + [host, 'test -d %s' % shlex.quote(rpath)]) == 0
+
+    def call(self, args, sink=None, input=None):
         cmd = [self.exe, '--times', '--compress']
         if self.ssh:
             cmd += ['-e', shell_join(self.ssh)]
-        return cmd
+        rc = stream(cmd + args, sink, input, env=self.env)
+        # 24 means files vanished while transferring, which is fine
+        return 0 if rc == 24 else rc
 
     def run(self, src, dst, isdir, delete=False, delete_excluded=False, all=False,
             shallow=False, quiet=False, dry_run=False, update=False, sink=None):
-        cmd = self.base()
-        cmd += ['--quiet'] if quiet else ['--verbose', '--progress']
+        cmd = ['--quiet'] if quiet else ['--verbose', '--progress']
         if dry_run:
             cmd.append('--dry-run')
         if update:
@@ -68,9 +72,7 @@ class Rsync:
                     cmd += ['--exclude', pattern]
             if not src.endswith('/'):
                 src += '/'
-        rc = stream(cmd + [src, dst], sink, env=self.env)
-        # 24 means files vanished while transferring, which is fine
-        return 0 if rc == 24 else rc
+        return self.call(cmd + [src, dst], sink)
 
     def pull(self, host, rpath, lpath, isdir, sink=None, **opts):
         """Copy a remote path into the mirror."""
@@ -91,13 +93,7 @@ class Rsync:
         """
         # For new files, print the name of each one sent, to find the skipped ones
         flags = ['--ignore-existing', '--out-format=sent %n'] if new else ['--update', '--quiet']
-        cmd = self.base() + flags + ['--no-implied-dirs', '--files-from=-',
-                                     base + '/', self.remote(host, '/')]
         names = ''.join(os.path.relpath(f, base) + '\n' for f in files)
-        rc = stream(cmd, sink or (lambda text: None), input=names.encode(), env=self.env)
-        return 0 if rc == 24 else rc
-
-
-def remote_isdir(cfg, host, rpath):
-    cmd = split_cmd(cfg['ssh']) + [host, 'test -d %s' % shlex.quote(rpath)]
-    return subprocess.call(cmd) == 0
+        return self.call(flags + ['--no-implied-dirs', '--files-from=-', base + '/',
+                                  self.remote(host, '/')],
+                         sink or (lambda text: None), names.encode())

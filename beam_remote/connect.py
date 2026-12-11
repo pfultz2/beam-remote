@@ -4,14 +4,13 @@ import random
 import re
 import secrets
 import subprocess
-import sys
 
 from .config import config_file, load_config
 from .editor import find_editor
 from .mirror import Mirror
 from .remote import NAME, cache_dir, die, logical_cwd, warn
 from .session import Session
-from .util import Error, Log, shell_join, split_cmd, tilde
+from .util import Log, shell_join, split_cmd, tilde
 
 # rmate/rsub clients on the remote talk to this port, which goes to the port
 # the editor's rmate server (RemoteSubl and friends) listens on locally.
@@ -87,20 +86,16 @@ def cmd_connect(kind, argv):
     args = ap.parse_args(argv)
 
     cfg = load_config()
-    try:
-        mirror = Mirror(cfg)
-        cwd = logical_cwd()
-        here_host, here_path = mirror.locate(cwd)
-        host = args.host or here_host
-        if not host:
-            die('no host given, and %s is not in the mirror (%s)'
-                % (tilde(cwd), tilde(mirror.root)))
-        directory = args.directory
-        if directory is None and host == here_host:
-            directory = here_path
-        editor = find_editor(cfg, args.editor)
-    except Error as e:
-        die(str(e))
+    mirror = Mirror(cfg)
+    cwd = logical_cwd()
+    here_host, here_path = mirror.locate(cwd)
+    host = args.host or here_host
+    if not host:
+        die('no host given, and %s is not in the mirror (%s)' % (tilde(cwd), tilde(mirror.root)))
+    directory = args.directory
+    if directory is None and host == here_host:
+        directory = here_path
+    editor = find_editor(cfg, args.editor)
     if not editor:
         warn('no editor found, set "editor" in %s' % config_file())
 
@@ -125,7 +120,7 @@ def cmd_connect(kind, argv):
     wait = {'ssh': 5, 'et': 10, 'mosh': 20}[kind]
     boot = session.bootstrap(addr, directory, wait, rmate)
 
-    tunnel = master = None
+    tunnel = tunnel_cmd = master = None
     if kind == 'ssh':
         fwd = ['-R', '%s:localhost:%d' % (addr, lport)]
         if rmate:
@@ -142,14 +137,14 @@ def cmd_connect(kind, argv):
             # it out of the shell history
             cmd = et + ['-r', ports] + extra + ['-c', ' ' + shell_join(boot), host]
         else:
-            tunnel = et + ['-r', ports, '--no-terminal', host]
+            tunnel_cmd = et + ['-r', ports, '--no-terminal', host]
             cmd = split_cmd(args.mosh or cfg['mosh']) + extra + ['--', host] + boot
             if args.jump_host:
                 cmd = et + ['-c', ' ' + shell_join(cmd), args.jump_host]
     cmd = split_cmd(cfg.get('wrapper') or []) + cmd
 
-    sys.stderr.write('%s: connecting to %s with %s, editor %s, mirror %s\n' % (
-        NAME, host, kind, editor.name if editor else 'none', mirror.describe(host)))
+    warn('connecting to %s with %s, editor %s, mirror %s' % (
+        host, kind, editor.name if editor else 'none', mirror.describe(host)))
     log('connecting: %s' % shell_join(cmd))
     code = 1
     try:
@@ -159,9 +154,9 @@ def cmd_connect(kind, argv):
                 ssh + mux + ['-o', 'ControlMaster=yes', '-o', 'ControlPersist=no',
                              '-o', 'BatchMode=yes', '-N', host],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if tunnel:
-            log('tunnel: %s' % shell_join(tunnel))
-            tunnel = subprocess.Popen(tunnel, stdin=subprocess.DEVNULL,
+        if tunnel_cmd:
+            log('tunnel: %s' % shell_join(tunnel_cmd))
+            tunnel = subprocess.Popen(tunnel_cmd, stdin=subprocess.DEVNULL,
                                       stdout=log.f, stderr=subprocess.STDOUT)
         try:
             code = wait_child(subprocess.Popen(cmd))

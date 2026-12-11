@@ -1,5 +1,6 @@
 import fnmatch
 import os
+import re
 import stat
 import threading
 import time
@@ -17,16 +18,19 @@ class Patterns:
     """Name patterns in rsync's --exclude style; a trailing / means directories."""
 
     def __init__(self, patterns):
-        self.names, self.dirs = [], []
-        for p in patterns:
-            if p.endswith('/'):
-                self.dirs.append(p.rstrip('/'))
-            elif '/' not in p:
-                self.names.append(p)
+        names = [p for p in patterns if '/' not in p]
+        dirs = [p.rstrip('/') for p in patterns if p.endswith('/')]
+        self.names = self.compile(names)
+        self.dirs = self.compile(names + dirs)
+
+    @staticmethod
+    def compile(patterns):
+        # One regex, since every file is matched on every poll. (?!) never matches,
+        # where an empty regex would match everything.
+        return re.compile('|'.join(fnmatch.translate(p) for p in patterns) or '(?!)')
 
     def match(self, name, isdir=False):
-        pats = self.names + self.dirs if isdir else self.names
-        return any(fnmatch.fnmatchcase(name, p) for p in pats)
+        return bool((self.dirs if isdir else self.names).match(name))
 
 
 class Watcher:
@@ -48,7 +52,6 @@ class Watcher:
         self.roots = {}
         self.pending = {}
         self.conflicts = set()
-        self.failing = False
         self.retry_at = 0
         self._stop = threading.Event()
         self._thread = None
@@ -116,7 +119,7 @@ class Watcher:
                         pending.setdefault(path, False)
                 self.roots[root] = snap
             self.pending = dict((p, n) for p, n in pending.items() if os.path.isfile(p))
-            if not self.pending or (self.failing and time.time() < self.retry_at and not force):
+            if not self.pending or (time.time() < self.retry_at and not force):
                 return
             out = []
             rc = 0
@@ -143,10 +146,9 @@ class Watcher:
                 names += ' and %d more' % (len(files) - 5)
             if rc == 0:
                 self.pending = {}
-                self.failing = False
+                self.retry_at = 0
                 self.log('pushed %s' % names)
             else:
-                self.failing = True
                 self.retry_at = time.time() + 10
                 self.log('push failed (rsync exit %d), retrying in 10s: %s\n%s'
                          % (rc, names, ''.join(out)))
@@ -155,18 +157,18 @@ class Watcher:
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
+    def _poll(self, force=False):
+        try:
+            self.poll(force)
+        except Exception:  # pylint: disable=broad-exception-caught
+            self.log.exception('watcher failed')
+
     def _run(self):
         while not self._stop.wait(self.interval):
-            try:
-                self.poll()
-            except Exception:  # pylint: disable=broad-exception-caught
-                self.log.exception('watcher failed')
+            self._poll()
 
     def stop(self):
         self._stop.set()
         if self._thread:
             self._thread.join()
-        try:
-            self.poll(force=True)
-        except Exception:  # pylint: disable=broad-exception-caught
-            self.log.exception('watcher failed')
+        self._poll(force=True)

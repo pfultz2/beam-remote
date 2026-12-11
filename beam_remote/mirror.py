@@ -1,7 +1,7 @@
 import os
 import posixpath
 
-from .remote import die, under
+from .remote import die, rebase, under
 from .util import Error, tilde
 
 
@@ -39,19 +39,19 @@ class Mirror:
         rpath = '/' + posixpath.normpath(rpath).lstrip('/')
         if host in self.mounts:
             local, remote = self.mounts[host]
-            rel = under(rpath, remote)
-            if rel is None:
+            path = rebase(rpath, remote, local)
+            if path is None:
                 raise Error('%s is outside the mount for %s (%s)' % (rpath, host, remote))
-            return os.path.join(local, rel) if rel else local
+            return path
         return os.path.normpath(os.path.join(self.root, host, rpath.lstrip('/')))
 
     def locate(self, lpath):
         """Find the (host, remote path) for a local path, or (None, None)."""
         lpath = os.path.normpath(lpath)
         for host, (local, remote) in self.mounts.items():
-            rel = under(lpath, local)
-            if rel is not None:
-                return host, posixpath.join(remote, rel) if rel else remote
+            rpath = rebase(lpath, local, remote)
+            if rpath is not None:
+                return host, rpath
         rel = under(lpath, self.root)
         if rel:
             host, _, rest = rel.partition('/')

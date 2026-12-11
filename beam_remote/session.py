@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
@@ -55,8 +56,8 @@ class Reply:
     def out(self, text):
         self.send(out=text)
 
-    def err(self, text):
-        self.send(err=text)
+    def warn(self, msg):
+        self.send(err='%s: %s\n' % (NAME, msg))
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -183,27 +184,31 @@ class Session:
                 reply.send(denied=True)
                 reply.send(exit=1)
                 return
-            if req.get('v') != PROTOCOL:
-                reply.err('%s: the helper speaks protocol %s but the local side speaks %s, '
-                          'reconnect to update it\n' % (NAME, req.get('v'), PROTOCOL))
-                reply.send(exit=1)
-                return
-            handler = getattr(self, 'do_' + cmd, None)
-            if not handler:
-                reply.err('%s: unknown request %s\n' % (NAME, cmd))
-                reply.send(exit=1)
-                return
-            paths = [p.get('path', '') for p in req.get('paths') or [] if isinstance(p, dict)]
-            self.log('%s %s' % (cmd, ' '.join(paths)))
             try:
+                if req.get('v') != PROTOCOL:
+                    raise Error('the helper speaks protocol %s but the local side speaks %s, '
+                                'reconnect to update it' % (req.get('v'), PROTOCOL))
+                handler = getattr(self, 'do_' + cmd, None)
+                if not handler:
+                    raise Error('unknown request %s' % cmd)
+                paths = [p.get('path', '') for p in req.get('paths') or [] if isinstance(p, dict)]
+                self.log('%s %s' % (cmd, ' '.join(paths)))
                 code = handler(req, reply)
             except Error as e:
                 self.log('%s failed: %s' % (cmd, e))
-                reply.err('%s: %s\n' % (NAME, e))
+                reply.warn(e)
                 code = 1
             reply.send(exit=code or 0)
         except ClientGone:
             self.log('%s: the remote side hung up' % cmd)
+
+    @contextlib.contextmanager
+    def syncing(self, local):
+        """Hold the watcher off while rsync runs on local, then have it take a new snapshot."""
+        with self.sync_lock:
+            yield
+            if self.watcher:
+                self.watcher.refresh(local)
 
     def fetch(self, local, item, reply, update=False):
         """Bring the remote copy of a path into the mirror before opening it."""
@@ -215,11 +220,9 @@ class Session:
             return
         # Show progress only for the first copy of a directory
         quiet = not isdir or os.path.isdir(local)
-        with self.sync_lock:
+        with self.syncing(local):
             rc = self.rsync.pull(self.host, item['path'], local, isdir, quiet=quiet,
                                  update=update, sink=reply.out)
-            if self.watcher:
-                self.watcher.refresh(local)
         if rc:
             raise Error('could not copy %s from %s (rsync exit %d)' % (item['path'], self.host, rc))
 
@@ -243,11 +246,9 @@ class Session:
             self.log('  ' + shell_join(cmd))
             code = launch(cmd, reply.out, wait=wait) or code
             if wait and not self.mirror.is_mount(self.host) and os.path.exists(local):
-                with self.sync_lock:
+                with self.syncing(local):
                     rc = self.rsync.push(self.host, item['path'], local, False, quiet=True,
                                          sink=reply.out)
-                    if self.watcher:
-                        self.watcher.refresh(local)
                 if rc:
                     raise Error('could not copy %s back to %s (rsync exit %d)'
                                 % (item['path'], self.host, rc))
@@ -271,23 +272,22 @@ class Session:
         code = 0
         for item in req.get('paths') or []:
             local = self.mirror.local_path(self.host, item['path'])
-            with self.sync_lock:
-                if to_remote:
-                    if not os.path.exists(local):
-                        reply.err('%s: %s is not in the mirror\n' % (NAME, item['path']))
-                        code = 1
-                        continue
+            if to_remote:
+                if not os.path.exists(local):
+                    reply.warn('%s is not in the mirror' % item['path'])
+                    code = 1
+                    continue
+                with self.sync_lock:
                     rc = self.rsync.push(self.host, item['path'], local, os.path.isdir(local),
                                          sink=reply.out, **opts)
-                else:
-                    if not item.get('exists'):
-                        reply.err('%s: %s does not exist\n' % (NAME, item['path']))
-                        code = 1
-                        continue
+            else:
+                if not item.get('exists'):
+                    reply.warn('%s does not exist' % item['path'])
+                    code = 1
+                    continue
+                with self.syncing(local):
                     rc = self.rsync.pull(self.host, item['path'], local, bool(item.get('isdir')),
                                          sink=reply.out, **opts)
-                    if self.watcher:
-                        self.watcher.refresh(local)
             code = rc or code
         return code
 
@@ -303,10 +303,9 @@ class Session:
             self.log('  ' + (shell_join(cmd) if cmd else 'webbrowser ' + target))
             if cmd:
                 code = launch(cmd, reply.out) or code
-            else:
-                if not webbrowser.open(target):
-                    reply.err('%s: no browser found on %s\n' % (NAME, socket.gethostname()))
-                    code = 1
+            elif not webbrowser.open(target):
+                reply.warn('no browser found on %s' % socket.gethostname())
+                code = 1
         return code
 
     def do_status(self, _req, reply):

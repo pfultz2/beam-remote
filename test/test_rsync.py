@@ -3,14 +3,9 @@ import shutil
 
 import pytest
 
-from beam_remote.rsync import Rsync, remote_isdir, stream
+from beam_remote.rsync import stream
 
 pytestmark = pytest.mark.skipif(not shutil.which('rsync'), reason='needs rsync')
-
-
-@pytest.fixture
-def rsync(cfg):
-    return Rsync(cfg, ssh=[cfg['ssh']])
 
 
 @pytest.fixture
@@ -84,9 +79,9 @@ def test_vanished_files_are_not_an_error(rsync, monkeypatch):
         assert rsync.push('devbox', '/a', '/b', False) == expected
 
 
-def test_remote_isdir(cfg, project):
-    assert remote_isdir(cfg, 'devbox', str(project))
-    assert not remote_isdir(cfg, 'devbox', str(project / 'a.txt'))
+def test_isdir(rsync, project):
+    assert rsync.isdir('devbox', str(project))
+    assert not rsync.isdir('devbox', str(project / 'a.txt'))
 
 
 def test_stream(out):

@@ -13,9 +13,9 @@ from .connect import cmd_connect
 from .editor import browser_command, find_editor
 from .mirror import Mirror
 from .remote import COMMANDS as SESSION_COMMANDS
-from .remote import (ENV, NAME, VERSION, cmd_env, die, logical_abspath, logical_cwd, open_parser,
+from .remote import (ENV, NAME, cmd_env, die, dispatch, logical_abspath, logical_cwd, open_parser,
                      parse_open, read_session_file, sync_opts, sync_parser, warn)
-from .rsync import Rsync, remote_isdir
+from .rsync import Rsync
 from .util import Error, Log, shell_join, split_cmd, tilde
 from .watch import Watcher
 
@@ -38,18 +38,15 @@ def add_local_option(ap):
 
 def cmd_open(argv):
     args, items = parse_open(add_local_option(open_parser()), argv)
-    try:
-        editor = find_editor(load_config())
-        if not editor:
-            die('no editor found, set "editor" in %s%s' % (config_file(), attach_hint()))
-        code = 0
-        for path, l, c in items:
-            cmd = editor.command(os.path.abspath(path), l, c, wait=args.wait,
-                                 isdir=os.path.isdir(path))
-            code = subprocess.call(cmd) or code
-        return code
-    except Error as e:
-        die(str(e))
+    editor = find_editor(load_config())
+    if not editor:
+        die('no editor found, set "editor" in %s%s' % (config_file(), attach_hint()))
+    code = 0
+    for path, l, c in items:
+        cmd = editor.command(os.path.abspath(path), l, c, wait=args.wait,
+                             isdir=os.path.isdir(path))
+        code = subprocess.call(cmd) or code
+    return code
 
 
 SYNC_HELP = {
@@ -63,7 +60,7 @@ def cmd_sync(direction, argv):
     opts = sync_opts(args)
     cfg = load_config()
     mirror = Mirror(cfg)
-    rsync = Rsync(cfg, ssh=split_cmd(cfg['ssh']))
+    rsync = Rsync(cfg)
     code = 0
     for p in args.paths or ['.']:
         lpath = logical_abspath(p)
@@ -78,7 +75,7 @@ def cmd_sync(direction, argv):
             if os.path.exists(lpath):
                 isdir = os.path.isdir(lpath)
             else:
-                isdir = remote_isdir(cfg, host, rpath)
+                isdir = rsync.isdir(host, rpath)
             code = rsync.pull(host, rpath, lpath, isdir, **opts) or code
         else:
             if not os.path.exists(lpath):
@@ -99,9 +96,8 @@ def cmd_browse(argv):
         cmd = browser_command(cfg, target)
         if cmd:
             code = subprocess.call(cmd) or code
-        else:
-            if not webbrowser.open(target):
-                die('no browser found')
+        elif not webbrowser.open(target):
+            die('no browser found')
     return code
 
 
@@ -146,8 +142,8 @@ def cmd_watch(argv):
     if mirror.is_mount(host):
         die('%s is mounted, nothing to push' % host)
     interval = args.interval or float(cfg.get('watch_interval') or 1.0)
-    watcher = Watcher(Rsync(cfg, ssh=split_cmd(cfg['ssh'])), mirror.host_root(host), host,
-                      cfg['exclude'], interval, Log(echo=True))
+    watcher = Watcher(Rsync(cfg), mirror.host_root(host), host, cfg['exclude'], interval,
+                      Log(echo=True))
     watcher.add(lpath)
     print('pushing changes in %s to %s:%s, ctrl-c to stop' % (tilde(lpath), host, rpath))
     try:
@@ -250,19 +246,14 @@ COMMANDS = {
 
 
 def main(argv):
-    if not argv or argv[0] in ('-h', '--help', 'help'):
-        print(USAGE.format(name=NAME, config=tilde(config_file())))
-        return 0 if argv else 2
-    if argv[0] in ('-V', '--version'):
-        print('%s %s' % (NAME, VERSION))
-        return 0
-    command = COMMANDS.get(argv[0])
+    commands = COMMANDS
     if in_session() and '--local' not in argv:
         # beam can be installed on the remote host too
-        command = SESSION_COMMANDS.get(argv[0], command)
-    if not command:
-        die('unknown command %r, see `%s --help`' % (argv[0], NAME))
-    return command(argv[1:])
+        commands = dict(COMMANDS, **SESSION_COMMANDS)
+    try:
+        return dispatch(argv, commands, USAGE.format(name=NAME, config=tilde(config_file())))
+    except Error as e:
+        die(str(e))
 
 
 def run():

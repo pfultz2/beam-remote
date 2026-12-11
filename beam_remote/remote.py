@@ -41,6 +41,14 @@ def under(path, base):
     return None
 
 
+def rebase(path, old, new):
+    """Move path from under old to under new, or return None if it isn't under old."""
+    rel = under(path, old)
+    if rel is None:
+        return None
+    return posixpath.join(new, rel) if rel else new
+
+
 def cache_dir():
     base = os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache')
     return os.path.join(base, NAME)
@@ -85,8 +93,27 @@ def connect_addr(addr, timeout=5):
     return s
 
 
+def exchange(sock, req):
+    """Relay what the local side prints. Returns the exit code, or None if it was denied."""
+    f = sock.makefile('rwb')
+    f.write((json.dumps(req) + '\n').encode())
+    f.flush()
+    for raw in f:
+        msg = json.loads(raw.decode('utf-8'))
+        if msg.get('denied'):
+            return None
+        if 'out' in msg:
+            sys.stdout.write(msg['out'])
+            sys.stdout.flush()
+        if 'err' in msg:
+            sys.stderr.write(msg['err'])
+            sys.stderr.flush()
+        if 'exit' in msg:
+            return int(msg['exit'])
+    die('the connection to the local side was closed')
+
+
 def request(cmd, **payload):
-    """Send a request to the local side and relay what it prints."""
     candidates = [(os.environ.get(ENV + 'ADDR'), os.environ.get(ENV + 'TOKEN'))]
     saved = read_session_file()
     if saved:
@@ -104,44 +131,27 @@ def request(cmd, **payload):
         except (OSError, ValueError) as e:
             reason = str(e)
             continue
-        req = dict(payload, cmd=cmd, v=PROTOCOL, token=token)
-        f = sock.makefile('rwb')
         try:
-            f.write((json.dumps(req) + '\n').encode())
-            f.flush()
-            for raw in f:
-                msg = json.loads(raw.decode('utf-8'))
-                if msg.get('denied'):
-                    reason = 'not authorized'
-                    break
-                if 'out' in msg:
-                    sys.stdout.write(msg['out'])
-                    sys.stdout.flush()
-                if 'err' in msg:
-                    sys.stderr.write(msg['err'])
-                    sys.stderr.flush()
-                if 'exit' in msg:
-                    return int(msg['exit'])
-            else:
-                die('the connection to the local side was closed')
+            code = exchange(sock, dict(payload, cmd=cmd, v=PROTOCOL, token=token))
         except KeyboardInterrupt:
             return 130
         except (OSError, ValueError) as e:
             die('lost the connection to the local side: %s' % e)
         finally:
             sock.close()
+        if code is not None:
+            return code
+        reason = 'not authorized'
     die('cannot reach the %s session (%s), has it ended?' % (NAME, reason))
 
 
 def map_docker(path):
     """Map a path inside a container to the host, for BEAM_DOCKER_MOUNT=inside:outside."""
     mount = os.environ.get(ENV + 'DOCKER_MOUNT', '')
-    if ':' in mount:
-        inside, outside = mount.split(':', 1)
-        rel = under(path, inside.rstrip('/') or '/')
-        if rel is not None:
-            return posixpath.join(outside, rel) if rel else outside
-    return path
+    if ':' not in mount:
+        return path
+    inside, outside = mount.split(':', 1)
+    return rebase(path, inside.rstrip('/') or '/', outside) or path
 
 
 def describe(arg):
@@ -285,17 +295,21 @@ COMMANDS = {
 }
 
 
-def main(argv):
+def dispatch(argv, commands, usage):
     if not argv or argv[0] in ('-h', '--help', 'help'):
-        print(USAGE.format(name=NAME))
+        print(usage)
         return 0 if argv else 2
     if argv[0] in ('-V', '--version'):
         print('%s %s' % (NAME, VERSION))
         return 0
-    command = COMMANDS.get(argv[0])
+    command = commands.get(argv[0])
     if not command:
         die('unknown command %r, see `%s --help`' % (argv[0], NAME))
     return command(argv[1:])
+
+
+def main(argv):
+    return dispatch(argv, COMMANDS, USAGE.format(name=NAME))
 
 
 def run():

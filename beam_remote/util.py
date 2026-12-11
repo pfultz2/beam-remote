@@ -1,13 +1,12 @@
 import codecs
 import os
-import posixpath
 import shlex
 import sys
 import threading
 import time
 import traceback
 
-from .remote import under
+from .remote import rebase
 
 
 class Error(Exception):
@@ -29,10 +28,9 @@ def split_cmd(cmd):
 
 def tilde(path):
     home = os.path.expanduser('~')
-    rel = under(path, home)
-    if rel is None or home == '/':
+    if home == '/':
         return path
-    return posixpath.join('~', rel) if rel else '~'
+    return rebase(path, home, '~') or path
 
 
 def relay(p, sink):

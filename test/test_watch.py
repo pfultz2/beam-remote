@@ -3,7 +3,6 @@ import shutil
 
 import pytest
 
-from beam_remote.rsync import Rsync
 from beam_remote.watch import Patterns, Watcher
 
 
@@ -139,8 +138,7 @@ def test_stop_pushes_the_last_changes(watcher, base):
 @pytest.mark.skipif(not shutil.which('rsync'), reason='needs rsync')
 class TestRemoteFiles:
     @pytest.fixture
-    def watcher(self, cfg, home, project, mirrored, log):
-        rsync = Rsync(cfg, ssh=[cfg['ssh']])
+    def watcher(self, cfg, rsync, home, project, mirrored, log):
         rsync.pull('devbox', str(project), str(mirrored), True, quiet=True)
         watcher = Watcher(rsync, str(home / 'remote' / 'devbox'), 'devbox', cfg['exclude'], 1,
                           log.append)

@@ -1,3 +1,4 @@
+import json
 import os
 import stat
 import sys
@@ -5,6 +6,7 @@ import sys
 import pytest
 
 from beam_remote.config import load_config
+from beam_remote.rsync import Rsync
 
 # Runs the command on this machine, with the shell quoting that a real ssh does.
 # Forwarded ports are replaced with the port they go to.
@@ -29,7 +31,7 @@ def home(tmp_path, monkeypatch):
     for var in list(os.environ):
         if var.startswith(('BEAM_', 'XDG_')):
             monkeypatch.delenv(var)
-    for var in ('VISUAL', 'EDITOR', 'BROWSER', 'TERM_PROGRAM', 'RSYNC_OLD_ARGS'):
+    for var in ('VISUAL', 'EDITOR', 'BROWSER', 'TERM_PROGRAM'):
         monkeypatch.delenv(var, raising=False)
     path = tmp_path / 'home'
     path.mkdir()
@@ -69,6 +71,22 @@ def fake_ssh(tmp_path, ssh_log, write_script):
 @pytest.fixture
 def cfg(fake_ssh):
     return dict(load_config(), ssh=fake_ssh)
+
+
+@pytest.fixture
+def config(tmp_path, fake_ssh, monkeypatch):
+    """Write the config file, and use it instead of the one in the home directory."""
+    def write(**settings):
+        path = tmp_path / 'config.json'
+        path.write_text(json.dumps(dict({'ssh': fake_ssh, 'editor': 'true {file}'}, **settings)))
+        monkeypatch.setenv('BEAM_CONFIG', str(path))
+    write()
+    return write
+
+
+@pytest.fixture
+def rsync(cfg):
+    return Rsync(cfg)
 
 
 @pytest.fixture

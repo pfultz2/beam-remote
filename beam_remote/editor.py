@@ -125,7 +125,7 @@ class Editor:
             tmpl = self.spec['file']
         if line is None:
             col = None
-        return fill(tmpl, {'file': path, 'dir': path, 'line': line, 'col': col, 'url': None})
+        return fill(tmpl, {'file': path, 'dir': path, 'line': line, 'col': col})
 
 
 def resolve_editor(choice):
