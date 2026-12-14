@@ -13,12 +13,9 @@ class FakeRsync:
         self.rc = 0
         self.calls = []
 
-    def push_files(self, _host, base, files, new=False, sink=None):
-        names = [os.path.relpath(f, base) for f in files]
-        self.calls.append((new, names))
-        if new and self.rc == 0:
-            sink(''.join('sent %s\n' % name for name in names))
-        return self.rc
+    def push_files(self, _host, base, files, new=False):
+        self.calls.append((new, [os.path.relpath(f, base) for f in files]))
+        return self.rc, [], ''
 
 
 @pytest.fixture
@@ -37,7 +34,7 @@ def base(tmp_path):
 
 @pytest.fixture
 def watcher(base, log):
-    return Watcher(FakeRsync(), str(base), 'devbox', ['.git', '*.o', 'build/'], 0.01, log.append)
+    return Watcher(FakeRsync(), str(base), 'devbox', ['.git', '*.o', 'build/'], log.append)
 
 
 def test_patterns():
@@ -101,15 +98,6 @@ def test_nested_roots_are_merged(watcher, base):
     assert list(watcher.roots) == [str(base)]
 
 
-def test_refresh_keeps_pulled_files_from_being_pushed(watcher, base):
-    watcher.add(str(base))
-    (base / 'a.txt').write_text('pulled')
-    (base / 'pulled.txt').write_text('pulled')
-    watcher.refresh(str(base))
-    watcher.poll()
-    assert not watcher.rsync.calls
-
-
 def test_failed_push_is_retried(watcher, base, log):
     watcher.add(str(base))
     (base / 'a.txt').write_text('changed')
@@ -126,13 +114,13 @@ def test_failed_push_is_retried(watcher, base, log):
     assert log[1:] == ['pushed /a.txt']
 
 
-def test_stop_pushes_the_last_changes(watcher, base):
-    watcher.interval = 60
+def test_forced_poll_does_not_wait_to_retry(watcher, base):
     watcher.add(str(base))
-    watcher.start()
     (base / 'a.txt').write_text('changed')
-    watcher.stop()
-    assert watcher.rsync.calls == [(False, ['a.txt'])]
+    watcher.rsync.rc = 255
+    watcher.poll()
+    watcher.poll(force=True)
+    assert len(watcher.rsync.calls) == 2
 
 
 @pytest.mark.skipif(not shutil.which('rsync'), reason='needs rsync')
@@ -140,7 +128,7 @@ class TestRemoteFiles:
     @pytest.fixture
     def watcher(self, cfg, rsync, home, project, mirrored, log):
         rsync.pull('devbox', str(project), str(mirrored), True, quiet=True)
-        watcher = Watcher(rsync, str(home / 'remote' / 'devbox'), 'devbox', cfg['exclude'], 1,
+        watcher = Watcher(rsync, str(home / 'remote' / 'devbox'), 'devbox', cfg['exclude'],
                           log.append)
         watcher.add(str(mirrored))
         return watcher
@@ -167,8 +155,3 @@ class TestRemoteFiles:
         watcher.poll()
         assert (project / 'new.txt').read_text() == 'remote'
         assert len(log) == 1 and 'already exists' in log[0]
-
-        watcher.refresh(str(mirrored / 'new.txt'))
-        (mirrored / 'new.txt').write_text('after a sync')
-        watcher.poll()
-        assert (project / 'new.txt').read_text() == 'after a sync'

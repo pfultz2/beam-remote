@@ -1,5 +1,4 @@
 import base64
-import contextlib
 import hashlib
 import hmac
 import json
@@ -18,7 +17,6 @@ from .editor import browser_command, launch
 from .remote import ENV, NAME, PROTOCOL, SYNC_OPTS
 from .rsync import Rsync
 from .util import Error, shell_join, tilde
-from .watch import Watcher
 
 # Runs the bootstrap with python3, or falls back to a plain shell without it.
 # Arguments: $1 bootstrap, $2 directory, then the bootstrap's own arguments.
@@ -77,7 +75,7 @@ def source(name):
 class Session:
     """Serves requests from the helper running on the remote host."""
 
-    def __init__(self, cfg, mirror, host, editor, log, ssh, transport, watch=True):
+    def __init__(self, cfg, mirror, host, editor, log, ssh, transport):
         self.cfg = cfg
         self.mirror = mirror
         self.host = host
@@ -91,11 +89,6 @@ class Session:
         self.script = source('remote.py')
         self.script_sha = hashlib.sha256(self.script).hexdigest()
         self.rsync = Rsync(cfg, ssh=ssh)
-        self.watcher = None
-        if watch and not mirror.is_mount(host):
-            self.watcher = Watcher(self.rsync, mirror.host_root(host), host, cfg['exclude'],
-                                   float(cfg.get('watch_interval') or 1.0), log)
-        self.sync_lock = self.watcher.lock if self.watcher else threading.RLock()
         self.server = None
 
     def start(self):
@@ -108,13 +101,9 @@ class Session:
         self.server = Server(('127.0.0.1', 0), Handler)
         self.server.log = self.log
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        if self.watcher:
-            self.watcher.start()
         return self.server.server_address[1]
 
     def stop(self):
-        if self.watcher:
-            self.watcher.stop()
         if self.server:
             self.server.shutdown()
             self.server.server_close()
@@ -202,14 +191,6 @@ class Session:
         except ClientGone:
             self.log('%s: the remote side hung up' % cmd)
 
-    @contextlib.contextmanager
-    def syncing(self, local):
-        """Hold the watcher off while rsync runs on local, then have it take a new snapshot."""
-        with self.sync_lock:
-            yield
-            if self.watcher:
-                self.watcher.refresh(local)
-
     def fetch(self, local, item, reply, update=False):
         """Bring the remote copy of a path into the mirror before opening it."""
         isdir = bool(item.get('isdir'))
@@ -220,9 +201,8 @@ class Session:
             return
         # Show progress only for the first copy of a directory
         quiet = not isdir or os.path.isdir(local)
-        with self.syncing(local):
-            rc = self.rsync.pull(self.host, item['path'], local, isdir, quiet=quiet,
-                                 update=update, sink=reply.out)
+        rc = self.rsync.pull(self.host, item['path'], local, isdir, quiet=quiet, update=update,
+                             sink=reply.out)
         if rc:
             raise Error('could not copy %s from %s (rsync exit %d)' % (item['path'], self.host, rc))
 
@@ -239,16 +219,13 @@ class Session:
                 raise Error('cannot wait on a directory')
             # A newer local copy has edits that haven't been pushed yet, keep it
             self.fetch(local, item, reply, update=True)
-            if self.watcher:
-                self.watcher.add(local)
             cmd = self.editor.command(local, item.get('line'), item.get('col'), wait=wait,
                                       isdir=isdir)
             self.log('  ' + shell_join(cmd))
             code = launch(cmd, reply.out, wait=wait) or code
             if wait and not self.mirror.is_mount(self.host) and os.path.exists(local):
-                with self.syncing(local):
-                    rc = self.rsync.push(self.host, item['path'], local, False, quiet=True,
-                                         sink=reply.out)
+                rc = self.rsync.push(self.host, item['path'], local, False, quiet=True,
+                                     sink=reply.out)
                 if rc:
                     raise Error('could not copy %s back to %s (rsync exit %d)'
                                 % (item['path'], self.host, rc))
@@ -277,17 +254,15 @@ class Session:
                     reply.warn('%s is not in the mirror' % item['path'])
                     code = 1
                     continue
-                with self.sync_lock:
-                    rc = self.rsync.push(self.host, item['path'], local, os.path.isdir(local),
-                                         sink=reply.out, **opts)
+                rc = self.rsync.push(self.host, item['path'], local, os.path.isdir(local),
+                                     sink=reply.out, **opts)
             else:
                 if not item.get('exists'):
                     reply.warn('%s does not exist' % item['path'])
                     code = 1
                     continue
-                with self.syncing(local):
-                    rc = self.rsync.pull(self.host, item['path'], local, bool(item.get('isdir')),
-                                         sink=reply.out, **opts)
+                rc = self.rsync.pull(self.host, item['path'], local, bool(item.get('isdir')),
+                                     sink=reply.out, **opts)
             code = rc or code
         return code
 
@@ -315,12 +290,5 @@ class Session:
             'mirror    %s' % self.mirror.describe(self.host),
             'log       %s' % tilde(self.log.path),
         ]
-        if self.watcher:
-            with self.watcher.lock:
-                roots = sorted((r, len(s)) for r, s in self.watcher.roots.items())
-            if not roots:
-                lines.append('watching  nothing opened yet')
-            for root, count in roots:
-                lines.append('watching  %s (%d files)' % (tilde(root), count))
         reply.out('\n'.join(lines) + '\n')
         return 0

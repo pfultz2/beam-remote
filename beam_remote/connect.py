@@ -27,6 +27,25 @@ def safe_name(host):
     return re.sub(r'[^\w.@-]', '_', host)
 
 
+def control_file(host):
+    return os.path.join(cache_dir(), 'cm', safe_name(host) + '.latest')
+
+
+def shared_ssh(cfg, host):
+    """The ssh command for editor hooks.
+
+    It never asks for a password, and uses the connection of the latest
+    session to host while that is up.
+    """
+    ssh = split_cmd(cfg['ssh']) + ['-o', 'BatchMode=yes']
+    try:
+        with open(control_file(host), encoding='utf-8') as f:
+            ssh += ['-o', 'ControlPath=' + f.read(), '-o', 'ControlMaster=no']
+    except OSError:
+        pass
+    return ssh
+
+
 def wait_child(p):
     while True:
         try:
@@ -76,8 +95,6 @@ def cmd_connect(kind, argv):
     ap.add_argument('--rmate', action='store_true',
                     help='also forward port %d on the remote to rmate on port %d here'
                          % RMATE_PORTS)
-    ap.add_argument('--no-watch', action='store_true',
-                    help="don't push files to the remote when they are saved")
     if kind in ('et', 'mosh'):
         ap.add_argument('--et', help='et command to run')
     if kind == 'mosh':
@@ -104,13 +121,15 @@ def cmd_connect(kind, argv):
     os.makedirs(control, mode=0o700, exist_ok=True)
     control = os.path.join(control, secrets.token_hex(4))
     mux = ['-o', 'ControlPath=' + control]
+    # Written to a new file first, so that a hook never reads half of it
+    with open(control + '.tmp', 'w', encoding='utf-8') as f:
+        f.write(control)
+    os.replace(control + '.tmp', control_file(host))
     log = Log(os.path.join(cache_dir(), safe_name(host) + '.log'))
     session = Session(cfg, mirror, host, editor, log,
                       ssh=ssh + mux + ['-o', 'ControlMaster=no', '-o', 'BatchMode=yes'],
-                      transport=kind, watch=cfg.get('watch') and not args.no_watch)
+                      transport=kind)
     lport = session.start()
-    if session.watcher and directory == here_path and host == here_host:
-        session.watcher.add(cwd)
 
     if kind == 'ssh' and (args.socket or cfg.get('socket')):
         addr = '/tmp/%s-%s.sock' % (NAME, secrets.token_hex(8))

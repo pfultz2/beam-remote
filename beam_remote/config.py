@@ -18,7 +18,6 @@ DEFAULTS = {
     'mirror': '~/remote',
     'mounts': {},
     'exclude': DEFAULT_EXCLUDE,
-    'watch': True,
     'watch_interval': 1.0,
     'socket': False,
     'port': None,

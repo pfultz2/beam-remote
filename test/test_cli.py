@@ -74,6 +74,55 @@ class TestSync:
         assert capsys.readouterr().out == 'nas is mounted, nothing to sync\n'
 
 
+@pytest.mark.usefixtures('config')
+@pytest.mark.skipif(not shutil.which('rsync'), reason='needs rsync')
+class TestHook:
+    @pytest.fixture
+    def local(self, mirrored):
+        mirrored.mkdir(parents=True)
+        path = mirrored / 'a.txt'
+        path.write_text('local')
+        return path
+
+    def test_open_copies_a_newer_remote_file(self, local):
+        os.utime(str(local), (1, 1))
+        assert cli.main(['hook', 'open', str(local)]) == 0
+        assert local.read_text() == 'a\n'
+
+    def test_open_keeps_a_newer_mirror_file(self, local, project):
+        os.utime(str(project / 'a.txt'), (1, 1))
+        assert cli.main(['hook', 'open', str(local)]) == 0
+        assert local.read_text() == 'local'
+
+    def test_save_pushes_the_file(self, local, project):
+        os.utime(str(project / 'a.txt'), (1, 1))
+        assert cli.main(['hook', 'save', str(local)]) == 0
+        assert (project / 'a.txt').read_text() == 'local'
+
+    def test_save_keeps_a_newer_remote_file(self, local, project, capsys):
+        os.utime(str(local), (1, 1))
+        with pytest.raises(SystemExit):
+            cli.main(['hook', 'save', str(local)])
+        assert (project / 'a.txt').read_text() == 'a\n'
+        assert 'the copy on devbox is newer' in capsys.readouterr().err
+
+    def test_create_does_not_replace_an_existing_file(self, local, project, mirrored, capsys):
+        os.utime(str(project / 'a.txt'), (1, 1))
+        (mirrored / 'new' / 'dir').mkdir(parents=True)
+        (mirrored / 'new' / 'dir' / 'b.txt').write_text('new')
+        assert cli.main(['hook', 'create', str(mirrored / 'new' / 'dir' / 'b.txt')]) == 0
+        assert (project / 'new' / 'dir' / 'b.txt').read_text() == 'new'
+        with pytest.raises(SystemExit):
+            cli.main(['hook', 'create', str(local)])
+        assert (project / 'a.txt').read_text() == 'a\n'
+        assert 'devbox has that file already' in capsys.readouterr().err
+
+    def test_files_outside_the_mirror_are_ignored(self, home, ssh_log):
+        (home / 'x.txt').write_text('x')
+        assert cli.main(['hook', 'save', str(home / 'x.txt')]) == 0
+        assert not ssh_log.exists()
+
+
 class TestClangd:
     @pytest.fixture
     def run(self, monkeypatch):

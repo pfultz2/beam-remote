@@ -1,6 +1,6 @@
 # beam
 
-Work on remote hosts from your local editor. You connect with `beam ssh HOST`, and then on the remote `beam open src/foo.cpp:42` opens the file in the editor on your machine. Files live in a local mirror under `~/remote/HOST/...` and are synced with rsync. They are copied over when opened and pushed back when saved.
+Work on remote hosts from your local editor. You connect with `beam ssh HOST`, and then on the remote `beam open src/foo.cpp:42` opens the file in the editor on your machine. Files live in a local mirror under `~/remote/HOST/...` and are synced with rsync. They are copied over when opened, and an editor plugin pushes them back when saved.
 
 It works with any editor that has a command line. There are presets for VS Code, Cursor, VSCodium, Windsurf, Zed, Sublime Text, the JetBrains IDEs, Emacs, TextMate and Kate, and anything else can be set with a command template.
 
@@ -71,14 +71,29 @@ The `beam` on the remote only has these commands and `beam env`. To connect to a
 
 Opening a file copies it from the remote into the mirror, unless the mirror copy is newer, since that means there are edits that haven't been pushed yet. Opening a directory syncs the whole directory, minus the excluded files(`.git`, build directories, binaries and so on, see `exclude`).
 
-While the session is up, beam watches everything you opened, and the directory the session started in, and pushes files when they change. This doesn't need anything from the editor, it just polls the mirror once a second. A few rules keep it from clobbering work on the remote:
+Saved files are pushed to the remote by a plugin in the editor, which runs `beam hook` when a file is opened or saved:
 
-- Changed files are pushed with `--update`, so a file that is newer on the remote is left alone.
-- A file that is new in the mirror is never copied over a file that already exists on the remote. beam logs it and stops pushing that file until you `beam push` it from the remote.
+```sh
+beam hook open FILE      # copy it from the remote, unless the mirror copy is newer
+beam hook save FILE      # push it, unless the remote copy is newer
+beam hook create FILE    # a new file was saved, push it unless the remote has it already
+```
+
+Files outside the mirror are ignored, so a plugin can run it for every file. A few rules keep it from clobbering work on the remote:
+
+- A saved file is pushed with `--update`, so a file that is newer on the remote is left alone.
+- A file that is new in the mirror is never copied over a file that already exists on the remote.
 - Deletes and renames are not sent to the remote.
-- Editor scratch files(`*.swp`, `*~`, `.#*` and so on) are skipped.
 
-Pushes and their errors go to `~/.cache/beam/HOST.log`, since the terminal belongs to the remote shell. `beam watch` does the same thing outside of a session.
+When a file is not pushed, `beam hook` says why and exits with an error. It doesn't need a session, but while one is up it uses the ssh connection of the session, so it doesn't connect again for every save.
+
+For Sublime Text, copy `plugins/sublime/beam_hooks.py` to the `Packages/User` directory(`Preferences > Browse Packages...` opens it). A push that fails stays in the status bar until the next one works, and the reason is in the console. If Sublime Text doesn't find `beam` on its `PATH`, set the full path in the settings:
+
+```json
+"beam_command": "/home/paul/.local/bin/beam"
+```
+
+For an editor without a plugin, `beam watch PATH` pushes the files under `PATH` as they change, with the same rules, until it is interrupted. It also skips editor scratch files(`*.swp`, `*~`, `.#*` and so on). It polls every file under `PATH` once a second, so it gets slow for a large directory.
 
 `-d` deletes files that are missing from the source. When the mirror is the destination, excluded files are deleted too. When the remote is the destination they never are, so `beam pull -d` on the remote won't remove its `.git` or build directories.
 
@@ -117,8 +132,7 @@ Settings are read from `~/.config/beam/config.json`(or `BEAM_CONFIG`):
 | `mirror` | `~/remote` | where remote files are mirrored |
 | `mounts` | `{}` | hosts that are mounted instead of mirrored, `{"HOST": ["/local/path", "/remote/path"]}` |
 | `exclude` | build and VCS directories, binaries | rsync patterns left out when syncing directories |
-| `watch` | `true` | push saved files while connected |
-| `watch_interval` | `1.0` | seconds between checks |
+| `watch_interval` | `1.0` | seconds between checks for `beam watch` |
 | `socket` | `false` | with ssh, tunnel through a unix socket instead of a TCP port |
 | `port` | random | remote port for the tunnel |
 | `rmate` | `false` | forward `52699` on the remote to rmate on `52698`, or `[remote, local]` |

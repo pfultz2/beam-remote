@@ -28,7 +28,7 @@ _beam() {
         if [[ $cur == -* ]]; then
             opts+=' -V --version'
         else
-            opts='ssh et mosh open pull push browse watch clangd status env'
+            opts='ssh et mosh open pull push browse hook watch clangd status env'
         fi
         mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
         return
@@ -58,7 +58,7 @@ _beam() {
                     return
                     ;;
             esac
-            opts+=' -d --directory -e --editor -p --port --rmate --no-watch'
+            opts+=' -d --directory -e --editor -p --port --rmate'
             [[ $cmd == ssh ]] && opts+=' --socket'
             [[ $cmd != ssh ]] && opts+=' --et'
             [[ $cmd == mosh ]] && opts+=' --mosh -J --jump-host'
@@ -93,6 +93,13 @@ _beam() {
     case $cmd in
         ssh|et|mosh) _beam_hosts "$cur" ;;
         open|pull|push|browse) compopt -o default ;;
+        hook)
+            if ((COMP_CWORD == 2)); then
+                mapfile -t COMPREPLY < <(compgen -W 'open save create' -- "$cur")
+            else
+                compopt -o default
+            fi
+            ;;
         watch) compopt -o dirnames ;;
         clangd) mapfile -t COMPREPLY < <(compgen -c -- "$cur") ;;
     esac

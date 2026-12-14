@@ -85,15 +85,18 @@ class Rsync:
         """Copy a mirror path to the remote."""
         return self.run(lpath, self.remote(host, rpath), isdir, sink=sink, **opts)
 
-    def push_files(self, host, base, files, new=False, sink=None):
+    def push_files(self, host, base, files, new=False):
         """Push files under base to the same paths under / on the remote.
 
         Files that are newer on the remote are left alone, and new files
-        don't replace ones that already exist there.
+        don't replace ones that already exist there. Returns the exit code,
+        the files that were not sent, and what rsync printed.
         """
-        # For new files, print the name of each one sent, to find the skipped ones
-        flags = ['--ignore-existing', '--out-format=sent %n'] if new else ['--update', '--quiet']
-        names = ''.join(os.path.relpath(f, base) + '\n' for f in files)
-        return self.call(flags + ['--no-implied-dirs', '--files-from=-', base + '/',
-                                  self.remote(host, '/')],
-                         sink or (lambda text: None), names.encode())
+        names = [os.path.relpath(f, base) for f in files]
+        out = []
+        rc = self.call(['--ignore-existing' if new else '--update', '--out-format=sent %n',
+                        '--no-implied-dirs', '--files-from=-', base + '/', self.remote(host, '/')],
+                       out.append, ''.join(name + '\n' for name in names).encode())
+        text = ''.join(out)
+        sent = set(line[5:] for line in text.splitlines() if line.startswith('sent '))
+        return rc, [f for f, name in zip(files, names) if name not in sent], text

@@ -1,3 +1,4 @@
 include completions/_beam completions/beam.bash
+include plugins/sublime/beam_hooks.py
 include tox.ini
 recursive-include test *.py

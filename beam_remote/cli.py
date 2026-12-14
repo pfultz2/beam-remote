@@ -9,7 +9,7 @@ import time
 import webbrowser
 
 from .config import config_file, load_config
-from .connect import cmd_connect
+from .connect import cmd_connect, shared_ssh
 from .editor import browser_command, find_editor
 from .mirror import Mirror
 from .remote import COMMANDS as SESSION_COMMANDS
@@ -129,7 +129,7 @@ def cmd_watch(argv):
     ap = argparse.ArgumentParser(
         prog=NAME + ' watch',
         description='Push files under PATH to the remote as they are saved, until interrupted. '
-                    'Sessions do this already for what you open.')
+                    'This is for editors without a plugin that runs `%s hook`.' % NAME)
     ap.add_argument('path', nargs='?', default='.')
     ap.add_argument('-i', '--interval', type=float, help='seconds between checks')
     args = ap.parse_args(argv)
@@ -142,8 +142,7 @@ def cmd_watch(argv):
     if mirror.is_mount(host):
         die('%s is mounted, nothing to push' % host)
     interval = args.interval or float(cfg.get('watch_interval') or 1.0)
-    watcher = Watcher(Rsync(cfg), mirror.host_root(host), host, cfg['exclude'], interval,
-                      Log(echo=True))
+    watcher = Watcher(Rsync(cfg), mirror.host_root(host), host, cfg['exclude'], Log(echo=True))
     watcher.add(lpath)
     print('pushing changes in %s to %s:%s, ctrl-c to stop' % (tilde(lpath), host, rpath))
     try:
@@ -152,6 +151,38 @@ def cmd_watch(argv):
             watcher.poll()
     except KeyboardInterrupt:
         watcher.poll(force=True)
+    return 0
+
+
+def cmd_hook(argv):
+    ap = argparse.ArgumentParser(
+        prog=NAME + ' hook',
+        description='Sync one file, for editor plugins to call. Files outside the mirror are '
+                    'ignored, so it can be called for every file.')
+    ap.add_argument('event', choices=['open', 'save', 'create'],
+                    help='open: the file was opened, copy it from the remote unless the mirror '
+                         'copy is newer. save: it was saved, push it unless the remote copy is '
+                         'newer. create: a new file was saved, push it unless the remote has '
+                         'that file already.')
+    ap.add_argument('path', metavar='FILE')
+    args = ap.parse_args(argv)
+    cfg = load_config()
+    mirror = Mirror(cfg)
+    lpath = logical_abspath(args.path)
+    host, rpath = mirror.locate(lpath)
+    if not host or mirror.is_mount(host):
+        return 0
+    rsync = Rsync(cfg, ssh=shared_ssh(cfg, host))
+    if args.event == 'open':
+        return rsync.pull(host, rpath, lpath, False, quiet=True, update=True)
+    new = args.event == 'create'
+    rc, skipped, out = rsync.push_files(host, mirror.host_root(host), [lpath], new=new)
+    if rc:
+        sys.stderr.write(out)
+        return rc
+    if skipped:
+        die('%s was not pushed, %s' % (tilde(lpath), '%s has that file already' % host if new
+                                       else 'the copy on %s is newer' % host))
     return 0
 
 
@@ -210,6 +241,7 @@ On your machine:
   mosh [HOST]       connect with mosh, with the tunnel over et
   pull [PATH...]    copy from the remote host into the mirror
   push [PATH...]    copy from the mirror to the remote host
+  hook EVENT FILE   sync a file that was opened or saved, for editor plugins
   watch [PATH]      push files to the remote host as they are saved
   clangd [CMD...]   run clangd on the remote host with path mappings
   status            show the editor, mirror and mounts
@@ -240,6 +272,7 @@ COMMANDS = {
     'browse': cmd_browse,
     'status': cmd_status,
     'env': cmd_env,
+    'hook': cmd_hook,
     'watch': cmd_watch,
     'clangd': cmd_clangd,
 }

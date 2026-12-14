@@ -13,7 +13,7 @@ from beam_remote import remote, session as session_module
 from beam_remote.editor import Editor
 from beam_remote.mirror import Mirror
 from beam_remote.session import Session, source
-from beam_remote.util import Log, tilde
+from beam_remote.util import Log
 
 pytestmark = pytest.mark.skipif(not shutil.which('rsync'), reason='needs rsync')
 
@@ -33,7 +33,7 @@ echo "$@" >> %s
 [ "$1" = wait ] && echo edited >> "$2"
 echo hello from the editor
 ''' % opened)
-    cfg.update(browser=editor + ' browse', watch_interval=60)
+    cfg.update(browser=editor + ' browse')
     s = Session(cfg, Mirror(cfg), 'devbox',
                 Editor('test', {'file': editor + ' file {file}:{line}:{col}',
                                 'dir': editor + ' dir {dir}',
@@ -70,12 +70,11 @@ class TestCommands:
         assert remote.main(['open', 'a.txt']) == 0
         assert (mirrored / 'a.txt').read_text() == 'edited'
 
-    def test_open_directory(self, session, mirrored, opened):
+    def test_open_directory(self, mirrored, opened):
         assert remote.main(['open']) == 0
         assert (mirrored / 'src' / 'b.txt').exists()
         assert not (mirrored / '.git').exists()
         assert opened.read_text() == 'dir %s\n' % mirrored
-        assert list(session.watcher.roots) == [str(mirrored)]
 
     def test_open_new_file(self, mirrored, opened):
         assert remote.main(['open', 'new/file.txt']) == 0
@@ -107,30 +106,16 @@ class TestCommands:
         assert remote.main(['pull', 'nothing']) == 1
         assert 'is not in the mirror' in capsys.readouterr().err
 
-    def test_pulled_files_are_not_pushed_back(self, session, project, mirrored):
-        remote.main(['open'])
-        (project / 'a.txt').write_text('changed on the remote')
-        remote.main(['push', '-q', '.'])
-        assert (mirrored / 'a.txt').read_text() == 'changed on the remote'
-        os.utime(str(project / 'a.txt'), (1, 1))
-        (project / 'a.txt').write_text('changed again')
-        os.utime(str(project / 'a.txt'), (1, 1))
-        session.watcher.poll()
-        assert (project / 'a.txt').read_text() == 'changed again'
-
     def test_browse(self, mirrored, opened):
         assert remote.main(['browse', 'http://x/', 'a.txt']) == 0
         assert opened.read_text() == 'browse http://x/\nbrowse %s\n' % (mirrored / 'a.txt')
         assert (mirrored / 'a.txt').exists()
 
-    def test_status(self, mirrored, capsys):
-        remote.main(['open'])
-        capsys.readouterr()
+    def test_status(self, capsys):
         assert remote.main(['status']) == 0
         out = capsys.readouterr().out
         assert 'session   devbox over ssh' in out
         assert 'mirror    ~/remote/devbox\n' in out
-        assert 'watching  %s (2 files)\n' % tilde(str(mirrored)) in out
 
 
 def test_stale_shell_uses_the_latest_session(session, home, monkeypatch, capsys):
@@ -174,7 +159,6 @@ def test_mounted_host_is_not_synced(cfg, tmp_path, project, capsys, monkeypatch)
     cfg['mounts'] = {'devbox': [str(tmp_path / 'mnt'), str(project)]}
     s = Session(cfg, Mirror(cfg), 'devbox', None, Log(str(tmp_path / 'log')), ssh=['false'],
                 transport='ssh')
-    assert s.watcher is None
     monkeypatch.setenv('BEAM_ADDR', str(s.start()))
     monkeypatch.setenv('BEAM_TOKEN', s.token)
     assert remote.main(['push', str(project)]) == 0

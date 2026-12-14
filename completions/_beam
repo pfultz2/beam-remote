@@ -34,6 +34,7 @@ case $state in
             'pull:copy from the other side to this one'
             'push:copy from this side to the other one'
             'browse:open a URL or file in the local browser'
+            'hook:sync a file that was opened or saved, for editor plugins'
             'watch:push files to the remote host as they are saved'
             'clangd:run clangd on the remote host with path mappings'
             'status:show the session or the local settings'
@@ -49,7 +50,6 @@ case $state in
                     '(-e --editor)'{-e+,--editor=}'[editor preset or command]:editor:(code cursor zed zeditor subl codium windsurf clion idea pycharm goland rustrover emacsclient mate kate)'
                     '(-p --port)'{-p+,--port=}'[TCP port for the remote end of the tunnel]:port'
                     '--rmate[also forward the rmate port]'
-                    '--no-watch[do not push files when they are saved]'
                     '1:host:_beam_hosts'
                 )
                 [[ $words[1] == ssh ]] && opts+=('--socket[tunnel through a unix socket]')
@@ -80,6 +80,9 @@ case $state in
                 ;;
             browse)
                 _arguments '--local[ignore the session]' '*:url or file:_files' && ret=0
+                ;;
+            hook)
+                _arguments '1:event:(open save create)' '2:file:_files' && ret=0
                 ;;
             watch)
                 _arguments \

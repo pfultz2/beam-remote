@@ -3,7 +3,8 @@ import shutil
 import pytest
 
 from beam_remote.cli import main
-from beam_remote.connect import rmate_ports, safe_name
+from beam_remote.config import load_config
+from beam_remote.connect import rmate_ports, safe_name, shared_ssh
 
 
 @pytest.fixture
@@ -43,6 +44,15 @@ class TestSsh:
         log = (home / '.cache' / 'beam' / 'devbox.log').read_text()
         assert 'remote shell started' in log
         assert 'disconnected (exit 7)' in log
+
+    def test_hooks_share_the_connection_of_the_session(self, shell, fake_ssh, ssh_log):
+        cfg = load_config()
+        assert shared_ssh(cfg, 'devbox') == [fake_ssh, '-o', 'BatchMode=yes']
+        shell('')
+        assert main(['ssh', 'devbox', '-p', '23456']) == 0
+        ssh = shared_ssh(cfg, 'devbox')
+        assert ssh[3:] == ['-o', ssh[4], '-o', 'ControlMaster=no']
+        assert ' -o %s ' % ssh[4] in ssh_log.read_text()
 
     def test_host_and_directory_come_from_the_mirror(self, tmp_path, project, mirrored, shell,
                                                      chdir):
