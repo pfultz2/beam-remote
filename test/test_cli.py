@@ -123,6 +123,12 @@ class TestHook:
         assert not ssh_log.exists()
 
 
+def test_hook_needs_an_event_and_a_file(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(['hook', 'save'])
+    assert 'EVENT and FILE are required' in capsys.readouterr().err
+
+
 class TestClangd:
     @pytest.fixture
     def run(self, monkeypatch):

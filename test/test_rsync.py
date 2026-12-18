@@ -56,8 +56,8 @@ def test_excluded_files_are_only_deleted_from_the_mirror(rsync, project, mirrore
     assert not (mirrored / '.git').exists()
 
 
-def test_push_files(rsync, home, project, mirrored):
-    base = str(home / 'remote' / 'devbox')
+def test_push_files(rsync, host_root, project, mirrored):
+    base = str(host_root)
     mirrored.mkdir(parents=True)
     changed, new, unlisted = mirrored / 'a.txt', mirrored / 'new.txt', mirrored / 'c.txt'
     for path in (changed, new, unlisted):
@@ -71,12 +71,12 @@ def test_push_files(rsync, home, project, mirrored):
     assert not (project / 'c.txt').exists()
 
 
-def test_push_files_keeps_a_newer_remote_file(rsync, home, project, mirrored):
+def test_push_files_keeps_a_newer_remote_file(rsync, host_root, project, mirrored):
     mirrored.mkdir(parents=True)
     (mirrored / 'a.txt').write_text('local\n')
     os.utime(str(mirrored / 'a.txt'), (1, 1))
     path = str(mirrored / 'a.txt')
-    assert rsync.push_files('devbox', str(home / 'remote' / 'devbox'), [path])[:2] == (0, [path])
+    assert rsync.push_files('devbox', str(host_root), [path])[:2] == (0, [path])
     assert (project / 'a.txt').read_text() == 'a\n'
 
 

@@ -4,8 +4,6 @@ import re
 import stat
 import time
 
-from .remote import under
-
 # Editor scratch files that should never be pushed to the remote
 WATCH_IGNORE = [
     '*.swp', '*.swo', '*.swx', '*~', '.#*', '#*#', '*.tmp', '.~lock.*#', '4913',
@@ -33,31 +31,24 @@ class Patterns:
 
 
 class Watcher:
-    """Polls paths in the mirror and pushes files that change.
+    """Polls a path in the mirror and pushes files that change.
 
     Polling keeps it independent of the editor: anything that writes to the
     mirror gets its changes sent to the remote.
     """
 
-    def __init__(self, rsync, base, host, exclude, log):
+    def __init__(self, rsync, base, host, path, exclude, log):
         self.rsync = rsync
         self.base = base
         self.host = host
         self.log = log
         self.exclude = Patterns(exclude)
         self.ignore = Patterns(WATCH_IGNORE)
-        self.roots = {}
+        self.root = os.path.normpath(path)
+        self.snap = self.scan(self.root)
         self.pending = {}
         self.conflicts = set()
         self.retry_at = 0
-
-    def add(self, path):
-        path = os.path.normpath(path)
-        if any(under(path, root) is not None for root in self.roots):
-            return
-        for root in [r for r in self.roots if under(r, path) is not None]:
-            del self.roots[root]
-        self.roots[path] = self.scan(path)
 
     def remote_name(self, path):
         return '/' + os.path.relpath(path, self.base)
@@ -89,16 +80,15 @@ class Watcher:
     def poll(self, force=False):
         # path -> True if the file is new since it was last synced
         pending = dict(self.pending)
-        for root, old in list(self.roots.items()):
-            snap = self.scan(root)
-            for path, sig in snap.items():
-                if path in self.conflicts:
-                    continue
-                if path not in old:
-                    pending.setdefault(path, True)
-                elif old[path] != sig:
-                    pending.setdefault(path, False)
-            self.roots[root] = snap
+        snap = self.scan(self.root)
+        for path, sig in snap.items():
+            if path in self.conflicts:
+                continue
+            if path not in self.snap:
+                pending.setdefault(path, True)
+            elif self.snap[path] != sig:
+                pending.setdefault(path, False)
+        self.snap = snap
         self.pending = dict((p, n) for p, n in pending.items() if os.path.isfile(p))
         if not self.pending or (time.time() < self.retry_at and not force):
             return

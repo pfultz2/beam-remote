@@ -4,7 +4,7 @@ import pytest
 
 from beam_remote.cli import main
 from beam_remote.config import load_config
-from beam_remote.connect import rmate_ports, safe_name, shared_ssh
+from beam_remote.connect import control_file, rmate_ports, safe_name, shared_ssh
 
 
 @pytest.fixture
@@ -50,9 +50,11 @@ class TestSsh:
         assert shared_ssh(cfg, 'devbox') == [fake_ssh, '-o', 'BatchMode=yes']
         shell('')
         assert main(['ssh', 'devbox', '-p', '23456']) == 0
-        ssh = shared_ssh(cfg, 'devbox')
-        assert ssh[3:] == ['-o', ssh[4], '-o', 'ControlMaster=no']
-        assert ' -o %s ' % ssh[4] in ssh_log.read_text()
+        with open(control_file('devbox'), encoding='utf-8') as f:
+            option = 'ControlPath=' + f.read()
+        assert shared_ssh(cfg, 'devbox') == [fake_ssh, '-o', option, '-o', 'ControlMaster=no',
+                                             '-o', 'BatchMode=yes']
+        assert ' -o %s ' % option in ssh_log.read_text()
 
     def test_host_and_directory_come_from_the_mirror(self, tmp_path, project, mirrored, shell,
                                                      chdir):

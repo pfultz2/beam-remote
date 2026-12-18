@@ -102,6 +102,11 @@ def project(tmp_path):
 
 
 @pytest.fixture
-def mirrored(home, project):
+def host_root(home):
+    return home / 'remote' / 'devbox'
+
+
+@pytest.fixture
+def mirrored(host_root, project):
     """Where the project goes in the mirror."""
-    return home / 'remote' / 'devbox' / str(project).lstrip('/')
+    return host_root / str(project).lstrip('/')

@@ -1,11 +1,4 @@
-"""Sublime Text plugin for beam.
-
-Pushes a file in the mirror to its remote host when it is saved, and copies it
-from the remote when it is opened. `Beam: pull` and `Beam: push` in the command
-palette sync the folders of the window. `beam hook --install sublime` installs
-it. If beam isn't on the PATH that Sublime Text has, set "beam_command" in the
-settings to its full path.
-"""
+"""Sublime Text plugin for beam, installed with `beam hook --install sublime`."""
 
 import os
 import subprocess

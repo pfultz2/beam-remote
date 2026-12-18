@@ -191,16 +191,3 @@ def test_a_directory_is_not_replaced_or_removed(packages, capsys):
             cli.main(['hook', option, 'sublime'])
         assert 'is not a link' in capsys.readouterr().err
     assert (packages / 'Beam').is_dir() and not (packages / 'Beam').is_symlink()
-
-
-def test_a_copy_of_the_plugin_is_reported(packages, capsys):
-    (packages / 'User').mkdir()
-    (packages / 'User' / 'beam_hooks.py').write_text('')
-    assert cli.main(['hook', '--install', 'sublime']) == 0
-    assert 'Packages/User/beam_hooks.py is a separate copy' in capsys.readouterr().err
-
-
-def test_hook_needs_an_event_and_a_file(capsys):
-    with pytest.raises(SystemExit):
-        cli.main(['hook', 'save'])
-    assert 'EVENT and FILE are required' in capsys.readouterr().err

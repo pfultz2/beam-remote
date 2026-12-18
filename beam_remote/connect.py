@@ -27,23 +27,38 @@ def safe_name(host):
     return re.sub(r'[^\w.@-]', '_', host)
 
 
+def control_dir():
+    return os.path.join(cache_dir(), 'cm')
+
+
 def control_file(host):
-    return os.path.join(cache_dir(), 'cm', safe_name(host) + '.latest')
+    return os.path.join(control_dir(), safe_name(host) + '.latest')
+
+
+def new_control_path(host):
+    """A ControlPath for a new session, recorded as the latest one for host."""
+    os.makedirs(control_dir(), mode=0o700, exist_ok=True)
+    control = os.path.join(control_dir(), secrets.token_hex(4))
+    # Written to a new file first, so that a hook never reads half of it
+    with open(control + '.tmp', 'w', encoding='utf-8') as f:
+        f.write(control)
+    os.replace(control + '.tmp', control_file(host))
+    return control
+
+
+def client_ssh(cfg, control):
+    """The ssh command that uses the connection at control and never asks for a password."""
+    return split_cmd(cfg['ssh']) + ['-o', 'ControlPath=' + control, '-o', 'ControlMaster=no',
+                                    '-o', 'BatchMode=yes']
 
 
 def shared_ssh(cfg, host):
-    """The ssh command for editor hooks.
-
-    It never asks for a password, and uses the connection of the latest
-    session to host while that is up.
-    """
-    ssh = split_cmd(cfg['ssh']) + ['-o', 'BatchMode=yes']
+    """The ssh command for editor hooks, which uses the latest session to host while it is up."""
     try:
         with open(control_file(host), encoding='utf-8') as f:
-            ssh += ['-o', 'ControlPath=' + f.read(), '-o', 'ControlMaster=no']
+            return client_ssh(cfg, f.read())
     except OSError:
-        pass
-    return ssh
+        return split_cmd(cfg['ssh']) + ['-o', 'BatchMode=yes']
 
 
 def wait_child(p):
@@ -117,17 +132,10 @@ def cmd_connect(kind, argv):
         warn('no editor found, set "editor" in %s' % config_file())
 
     ssh = split_cmd(cfg['ssh'])
-    control = os.path.join(cache_dir(), 'cm')
-    os.makedirs(control, mode=0o700, exist_ok=True)
-    control = os.path.join(control, secrets.token_hex(4))
+    control = new_control_path(host)
     mux = ['-o', 'ControlPath=' + control]
-    # Written to a new file first, so that a hook never reads half of it
-    with open(control + '.tmp', 'w', encoding='utf-8') as f:
-        f.write(control)
-    os.replace(control + '.tmp', control_file(host))
     log = Log(os.path.join(cache_dir(), safe_name(host) + '.log'))
-    session = Session(cfg, mirror, host, editor, log,
-                      ssh=ssh + mux + ['-o', 'ControlMaster=no', '-o', 'BatchMode=yes'],
+    session = Session(cfg, mirror, host, editor, log, ssh=client_ssh(cfg, control),
                       transport=kind)
     lport = session.start()
 

@@ -143,8 +143,8 @@ def cmd_watch(argv):
     if mirror.is_mount(host):
         die('%s is mounted, nothing to push' % host)
     interval = args.interval or float(cfg.get('watch_interval') or 1.0)
-    watcher = Watcher(Rsync(cfg), mirror.host_root(host), host, cfg['exclude'], Log(echo=True))
-    watcher.add(lpath)
+    watcher = Watcher(Rsync(cfg), mirror.host_root(host), host, lpath, cfg['exclude'],
+                      Log(echo=True))
     print('pushing changes in %s to %s:%s, ctrl-c to stop' % (tilde(lpath), host, rpath))
     try:
         while True:
@@ -194,8 +194,8 @@ def cmd_hook(argv):
         sys.stderr.write(out)
         return rc
     if skipped:
-        die('%s was not pushed, %s' % (tilde(lpath), '%s has that file already' % host if new
-                                       else 'the copy on %s is newer' % host))
+        reason = '%s has that file already' if new else 'the copy on %s is newer'
+        die('%s was not pushed, %s' % (tilde(lpath), reason % host))
     return 0
 
 

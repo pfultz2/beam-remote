@@ -33,8 +33,16 @@ def base(tmp_path):
 
 
 @pytest.fixture
-def watcher(base, log):
-    return Watcher(FakeRsync(), str(base), 'devbox', ['.git', '*.o', 'build/'], log.append)
+def watch(base, log):
+    def watch(path):
+        return Watcher(FakeRsync(), str(base), 'devbox', str(path), ['.git', '*.o', 'build/'],
+                       log.append)
+    return watch
+
+
+@pytest.fixture
+def watcher(watch, base):
+    return watch(base)
 
 
 def test_patterns():
@@ -46,14 +54,12 @@ def test_patterns():
     assert not patterns.match('b')
 
 
-def test_nothing_is_pushed_without_changes(watcher, base):
-    watcher.add(str(base))
+def test_nothing_is_pushed_without_changes(watcher):
     watcher.poll()
     assert not watcher.rsync.calls
 
 
 def test_changes_are_pushed_once(watcher, base, log):
-    watcher.add(str(base))
     (base / 'a.txt').write_text('changed')
     (base / 'sub' / 'new.txt').write_text('new')
     watcher.poll()
@@ -63,7 +69,6 @@ def test_changes_are_pushed_once(watcher, base, log):
 
 
 def test_deletes_are_not_pushed(watcher, base):
-    watcher.add(str(base))
     (base / 'a.txt').unlink()
     watcher.poll()
     assert not watcher.rsync.calls
@@ -73,7 +78,6 @@ def test_deletes_are_not_pushed(watcher, base):
     '.a.txt.swp', 'a.txt~', '.#a.txt', '4913', 'x.o', '.git/config', 'build/out.txt',
 ])
 def test_ignored_files(watcher, base, name):
-    watcher.add(str(base))
     path = base / name
     path.parent.mkdir(exist_ok=True)
     path.write_text('x')
@@ -81,25 +85,16 @@ def test_ignored_files(watcher, base, name):
     assert not watcher.rsync.calls
 
 
-def test_opened_file_is_watched_even_if_excluded(watcher, base):
+def test_a_file_is_watched_even_if_excluded(watch, base):
     path = base / 'x.o'
     path.write_text('x')
-    watcher.add(str(path))
+    watcher = watch(path)
     path.write_text('changed')
     watcher.poll()
     assert watcher.rsync.calls == [(False, ['x.o'])]
 
 
-def test_nested_roots_are_merged(watcher, base):
-    watcher.add(str(base / 'sub'))
-    watcher.add(str(base / 'a.txt'))
-    watcher.add(str(base))
-    watcher.add(str(base / 'sub' / 'b.txt'))
-    assert list(watcher.roots) == [str(base)]
-
-
 def test_failed_push_is_retried(watcher, base, log):
-    watcher.add(str(base))
     (base / 'a.txt').write_text('changed')
     watcher.rsync.rc = 255
     watcher.poll()
@@ -115,7 +110,6 @@ def test_failed_push_is_retried(watcher, base, log):
 
 
 def test_forced_poll_does_not_wait_to_retry(watcher, base):
-    watcher.add(str(base))
     (base / 'a.txt').write_text('changed')
     watcher.rsync.rc = 255
     watcher.poll()
@@ -126,12 +120,9 @@ def test_forced_poll_does_not_wait_to_retry(watcher, base):
 @pytest.mark.skipif(not shutil.which('rsync'), reason='needs rsync')
 class TestRemoteFiles:
     @pytest.fixture
-    def watcher(self, cfg, rsync, home, project, mirrored, log):
+    def watcher(self, cfg, rsync, host_root, project, mirrored, log):
         rsync.pull('devbox', str(project), str(mirrored), True, quiet=True)
-        watcher = Watcher(rsync, str(home / 'remote' / 'devbox'), 'devbox', cfg['exclude'],
-                          log.append)
-        watcher.add(str(mirrored))
-        return watcher
+        return Watcher(rsync, str(host_root), 'devbox', str(mirrored), cfg['exclude'], log.append)
 
     def test_changed_file_is_pushed(self, watcher, project, mirrored):
         os.utime(str(project / 'a.txt'), (1, 1))
