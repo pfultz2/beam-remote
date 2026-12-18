@@ -6,6 +6,7 @@ import pytest
 
 from beam_remote import cli
 from beam_remote.editor import EDITORS
+from beam_remote.plugin import LINKS
 
 COMPLETIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                            'completions')
@@ -45,10 +46,14 @@ class TestBash:
         assert complete('ssh', '--editor', '') == set(EDITORS)
         assert complete('ssh', '--editor', '=', 'ze') == {'zed', 'zeditor'}
 
-    @pytest.mark.parametrize('command', ['ssh', 'et', 'mosh', 'open', 'pull', 'push', 'watch',
-                                         'status'])
+    @pytest.mark.parametrize('command', ['ssh', 'et', 'mosh', 'open', 'pull', 'push', 'hook',
+                                         'watch', 'status'])
     def test_options(self, command, capsys):
         assert complete(command, '--') == long_options(command, capsys)
+
+    def test_plugins(self):
+        assert complete('hook', '--install', '') == set(LINKS)
+        assert complete('hook', '--uninstall', '=', 's') == set(LINKS)
 
     def test_hosts(self, home):
         (home / '.ssh').mkdir()
@@ -65,3 +70,4 @@ def test_zsh():
     assert set(re.findall(r"^            '(\w+):", text, re.M)) == set(cli.COMMANDS)
     editors = re.search(r':editor:\(([^)]*)\)', text).group(1)
     assert set(editors.split()) == set(EDITORS)
+    assert set(re.findall(r'install=\[[^]]*\]:editor:\((\w+)\)', text)) == set(LINKS)

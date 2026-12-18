@@ -70,6 +70,13 @@ _beam() {
         pull|push)
             opts+=' -d --delete -a --all -q --quiet -s --shallow -n --dry-run --local'
             ;;
+        hook)
+            if [[ $prev == --install || $prev == --uninstall ]]; then
+                mapfile -t COMPREPLY < <(compgen -W 'sublime' -- "$cur")
+                return
+            fi
+            opts+=' --install --uninstall'
+            ;;
         watch)
             [[ $prev == -i || $prev == --interval ]] && return
             opts+=' -i --interval'

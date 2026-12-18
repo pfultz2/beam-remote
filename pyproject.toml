@@ -26,6 +26,13 @@ beam = "beam_remote.cli:run"
 [tool.setuptools]
 packages = ["beam_remote"]
 
+[tool.setuptools.package-data]
+beam_remote = [
+    "plugins/sublime/*.py",
+    "plugins/sublime/*.sublime-commands",
+    "plugins/sublime/.python-version",
+]
+
 [tool.setuptools.dynamic]
 version = { attr = "beam_remote.remote.VERSION" }
 

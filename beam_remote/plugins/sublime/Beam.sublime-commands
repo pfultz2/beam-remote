@@ -1,0 +1,4 @@
+[
+    { "caption": "Beam: pull", "command": "beam_pull" },
+    { "caption": "Beam: push", "command": "beam_push" }
+]

@@ -31,11 +31,14 @@ DEFAULTS = {
 }
 
 
+def config_home():
+    return os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
+
+
 def config_file():
     if os.environ.get(ENV + 'CONFIG'):
         return os.environ[ENV + 'CONFIG']
-    base = os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
-    return os.path.join(base, NAME, 'config.json')
+    return os.path.join(config_home(), NAME, 'config.json')
 
 
 def load_config():

@@ -87,7 +87,15 @@ Files outside the mirror are ignored, so a plugin can run it for every file. A f
 
 When a file is not pushed, `beam hook` says why and exits with an error. It doesn't need a session, but while one is up it uses the ssh connection of the session, so it doesn't connect again for every save.
 
-For Sublime Text, copy `plugins/sublime/beam_hooks.py` to the `Packages/User` directory(`Preferences > Browse Packages...` opens it). A push that fails stays in the status bar until the next one works, and the reason is in the console. If Sublime Text doesn't find `beam` on its `PATH`, set the full path in the settings:
+For Sublime Text, install the plugin with:
+
+```sh
+beam hook --install sublime
+```
+
+This links the plugin into the `Packages` directory of Sublime Text as `Beam`, so it is updated when beam is. `beam hook --uninstall sublime` removes the link. Run the install again if the link breaks, which can happen when beam is reinstalled with a different version of Python.
+
+A push that fails stays in the status bar until the next one works, and the reason is in the console. The plugin also adds `Beam: pull` and `Beam: push` to the command palette. They run `beam pull` and `beam push` on the folders of the window, or on the current file when no folder is open, and show the output in the build results panel. If Sublime Text doesn't find `beam` on its `PATH`, set the full path in the settings:
 
 ```json
 "beam_command": "/home/paul/.local/bin/beam"

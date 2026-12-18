@@ -82,7 +82,10 @@ case $state in
                 _arguments '--local[ignore the session]' '*:url or file:_files' && ret=0
                 ;;
             hook)
-                _arguments '1:event:(open save create)' '2:file:_files' && ret=0
+                _arguments \
+                    '(--uninstall)--install=[link the plugin for an editor into its plugin directory]:editor:(sublime)' \
+                    '(--install)--uninstall=[remove that link]:editor:(sublime)' \
+                    '1:event:(open save create)' '2:file:_files' && ret=0
                 ;;
             watch)
                 _arguments \

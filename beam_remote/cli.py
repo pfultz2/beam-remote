@@ -8,6 +8,7 @@ import sys
 import time
 import webbrowser
 
+from . import plugin
 from .config import config_file, load_config
 from .connect import cmd_connect, shared_ssh
 from .editor import browser_command, find_editor
@@ -157,15 +158,27 @@ def cmd_watch(argv):
 def cmd_hook(argv):
     ap = argparse.ArgumentParser(
         prog=NAME + ' hook',
+        usage='%(prog)s EVENT FILE\n       %(prog)s --install|--uninstall EDITOR',
         description='Sync one file, for editor plugins to call. Files outside the mirror are '
                     'ignored, so it can be called for every file.')
-    ap.add_argument('event', choices=['open', 'save', 'create'],
+    ap.add_argument('event', nargs='?', choices=['open', 'save', 'create'],
                     help='open: the file was opened, copy it from the remote unless the mirror '
                          'copy is newer. save: it was saved, push it unless the remote copy is '
                          'newer. create: a new file was saved, push it unless the remote has '
                          'that file already.')
-    ap.add_argument('path', metavar='FILE')
+    ap.add_argument('path', nargs='?', metavar='FILE')
+    editors = sorted(plugin.LINKS)
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument('--install', choices=editors,
+                       help='link the plugin for this editor into its plugin directory')
+    group.add_argument('--uninstall', choices=editors, help='remove that link')
     args = ap.parse_args(argv)
+    if args.install:
+        return plugin.install(args.install)
+    if args.uninstall:
+        return plugin.uninstall(args.uninstall)
+    if not args.path:
+        ap.error('EVENT and FILE are required')
     cfg = load_config()
     mirror = Mirror(cfg)
     lpath = logical_abspath(args.path)
