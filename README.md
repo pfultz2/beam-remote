@@ -85,7 +85,7 @@ Files outside the mirror are ignored, so a plugin can run it for every file. A f
 - A file that is new in the mirror is never copied over a file that already exists on the remote.
 - Deletes and renames are not sent to the remote.
 
-When a file is not pushed, `beam hook` says why and exits with an error. It doesn't need a session, but while one is up it uses the ssh connection of the session, so it doesn't connect again for every save.
+When a file is not pushed, `beam hook` says why and exits with an error. It doesn't need a session, but while one is up it uses the ssh connection of the session, so it doesn't connect again for every save. It gives up after 10 seconds on a host that doesn't answer, and within 30 seconds on a connection that has stalled, so the editor is never left waiting.
 
 For Sublime Text, install the plugin with:
 
@@ -95,7 +95,7 @@ beam hook --install sublime
 
 This links the plugin into the `Packages` directory of Sublime Text as `Beam`, so it is updated when beam is. `beam hook --uninstall sublime` removes the link. Run the install again if the link breaks, which can happen when beam is reinstalled with a different version of Python.
 
-A push that fails stays in the status bar until the next one works, and the reason is in the console. The plugin also adds `Beam: pull` and `Beam: push` to the command palette. They run `beam pull` and `beam push` on the folders of the window, or on the current file when no folder is open, and show the output in the build results panel. If Sublime Text doesn't find `beam` on its `PATH`, set the full path in the settings:
+The plugin runs the hooks one at a time on a thread of its own, so a slow host doesn't hold up Sublime Text or other plugins. A push that fails stays in the status bar until the next one works, and the reason is in the console. The plugin also adds `Beam: pull` and `Beam: push` to the command palette. They run `beam pull` and `beam push` on the folders of the window, or on the current file when no folder is open, and show the output in the build results panel. If Sublime Text doesn't find `beam` on its `PATH`, set the full path in the settings:
 
 ```json
 "beam_command": "/home/paul/.local/bin/beam"

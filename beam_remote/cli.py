@@ -185,7 +185,10 @@ def cmd_hook(argv):
     host, rpath = mirror.locate(lpath)
     if not host or mirror.is_mount(host):
         return 0
-    rsync = Rsync(cfg, ssh=shared_ssh(cfg, host))
+    # The editor plugin waits for this, so a connection that has stalled must not hang it.
+    # It is longer than the ConnectTimeout of shared_ssh, so that ssh reports a failed connect.
+    # rsync can take half as long again to notice.
+    rsync = Rsync(cfg, ssh=shared_ssh(cfg, host), timeout=20)
     if args.event == 'open':
         return rsync.pull(host, rpath, lpath, False, quiet=True, update=True)
     new = args.event == 'create'

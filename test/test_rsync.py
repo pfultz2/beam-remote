@@ -3,7 +3,7 @@ import shutil
 
 import pytest
 
-from beam_remote.rsync import stream
+from beam_remote.rsync import Rsync, stream
 
 pytestmark = pytest.mark.skipif(not shutil.which('rsync'), reason='needs rsync')
 
@@ -84,6 +84,14 @@ def test_vanished_files_are_not_an_error(rsync, monkeypatch):
     for rc, expected in ((24, 0), (23, 23)):
         monkeypatch.setattr('beam_remote.rsync.stream', lambda *args, rc=rc, **kw: rc)
         assert rsync.push('devbox', '/a', '/b', False) == expected
+
+
+def test_timeout_ends_a_stalled_transfer(cfg, tmp_path, write_script, out):
+    cfg['ssh'] = write_script(tmp_path / 'stalled', '#!/bin/sh\nexec sleep 20\n')
+    (tmp_path / 'a.txt').write_text('a\n')
+    rsync = Rsync(cfg, timeout=1)
+    assert rsync.push('devbox', '/a.txt', str(tmp_path / 'a.txt'), False, sink=out.append)
+    assert 'timeout' in ''.join(out)
 
 
 def test_isdir(rsync, project):

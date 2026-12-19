@@ -47,13 +47,14 @@ class TestSsh:
 
     def test_hooks_share_the_connection_of_the_session(self, shell, fake_ssh, ssh_log):
         cfg = load_config()
-        assert shared_ssh(cfg, 'devbox') == [fake_ssh, '-o', 'BatchMode=yes']
+        timeout = ['-o', 'ConnectTimeout=10']
+        assert shared_ssh(cfg, 'devbox') == [fake_ssh, '-o', 'BatchMode=yes'] + timeout
         shell('')
         assert main(['ssh', 'devbox', '-p', '23456']) == 0
         with open(control_file('devbox'), encoding='utf-8') as f:
             option = 'ControlPath=' + f.read()
         assert shared_ssh(cfg, 'devbox') == [fake_ssh, '-o', option, '-o', 'ControlMaster=no',
-                                             '-o', 'BatchMode=yes']
+                                             '-o', 'BatchMode=yes'] + timeout
         assert ' -o %s ' % option in ssh_log.read_text()
 
     def test_host_and_directory_come_from_the_mirror(self, tmp_path, project, mirrored, shell,

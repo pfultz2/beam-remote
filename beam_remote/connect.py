@@ -53,12 +53,16 @@ def client_ssh(cfg, control):
 
 
 def shared_ssh(cfg, host):
-    """The ssh command for editor hooks, which uses the latest session to host while it is up."""
+    """The ssh command for editor hooks, which uses the latest session to host while it is up.
+
+    The editor plugin waits for it, so it gives up on a host that doesn't answer.
+    """
     try:
         with open(control_file(host), encoding='utf-8') as f:
-            return client_ssh(cfg, f.read())
+            ssh = client_ssh(cfg, f.read())
     except OSError:
-        return split_cmd(cfg['ssh']) + ['-o', 'BatchMode=yes']
+        ssh = split_cmd(cfg['ssh']) + ['-o', 'BatchMode=yes']
+    return ssh + ['-o', 'ConnectTimeout=10']
 
 
 def wait_child(p):

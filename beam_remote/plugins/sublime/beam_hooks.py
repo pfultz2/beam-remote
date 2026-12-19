@@ -1,13 +1,20 @@
 """Sublime Text plugin for beam, installed with `beam hook --install sublime`."""
 
 import os
+import queue
 import subprocess
+import threading
+import traceback
 
 import sublime
 import sublime_plugin
 
 # Views that are saving a file that didn't exist before
 new_files = set()
+
+# Hooks run on a thread of their own, one at a time. Sublime Text runs the async callbacks of
+# every plugin on one thread, which would be held up while a hook waits for ssh.
+jobs = queue.Queue()
 
 
 def beam_command(view):
@@ -17,9 +24,31 @@ def beam_command(view):
 
 def hook(view, event):
     path = view.file_name()
-    if not path:
-        return
-    command = beam_command(view)
+    if path:
+        jobs.put((view, event, path, beam_command(view)))
+
+
+def worker():
+    while True:
+        job = jobs.get()
+        if job is None:
+            return
+        # If the thread ended on an error, later saves would not be pushed, with nothing to show it
+        try:
+            run_hook(*job)
+        except Exception:
+            traceback.print_exc()
+
+
+def plugin_loaded():
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def plugin_unloaded():
+    jobs.put(None)
+
+
+def run_hook(view, event, path, command):
     try:
         p = subprocess.Popen([command, 'hook', event, path], stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

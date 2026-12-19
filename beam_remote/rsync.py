@@ -30,11 +30,12 @@ def stream(cmd, sink=None, input=None, env=None):
 
 
 class Rsync:
-    def __init__(self, cfg, ssh=None):
+    def __init__(self, cfg, ssh=None, timeout=None):
         self.exe = shutil.which('rsync')
         if not self.exe:
             die('rsync is not installed')
         self.ssh = ssh or split_cmd(cfg['ssh'])
+        self.timeout = timeout
         self.exclude = list(cfg.get('exclude') or [])
         # Newer versions escape remote paths themselves unless this is set. Some distros
         # have backported that, so the version doesn't tell which ones do.
@@ -50,6 +51,8 @@ class Rsync:
         cmd = [self.exe, '--times', '--compress']
         if self.ssh:
             cmd += ['-e', shell_join(self.ssh)]
+        if self.timeout:
+            cmd.append('--timeout=%d' % self.timeout)
         rc = stream(cmd + args, sink, input, env=self.env)
         # 24 means files vanished while transferring, which is fine
         return 0 if rc == 24 else rc

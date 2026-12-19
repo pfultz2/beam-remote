@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 import sys
+import threading
 import types
 
 import pytest
@@ -90,45 +91,89 @@ def packages(home):
     return path
 
 
-def test_events(listener, tmp_path, write_script):
-    log = tmp_path / 'log'
-    path = tmp_path / 'a.txt'
-    view = View(str(path), write_script(tmp_path / 'beam', '#!/bin/sh\necho "$@" >> %s\n' % log))
+@pytest.fixture
+def log(tmp_path):
+    return tmp_path / 'log'
+
+
+@pytest.fixture
+def view(tmp_path, log, write_script):
+    """A view of a.txt, with a beam command that only logs its arguments."""
+    command = write_script(tmp_path / 'beam', '#!/bin/sh\necho "$@" >> %s\n' % log)
+    return View(str(tmp_path / 'a.txt'), command)
+
+
+def run_hooks(plugin):
+    """Run the hooks that are queued, in place of the plugin's thread."""
+    plugin.jobs.put(None)
+    plugin.worker()
+
+
+def test_events(plugin, listener, view, log):
     listener.on_load_async(view)
     listener.on_pre_save(view)
-    path.write_text('x')
+    with open(view.path, 'w', encoding='utf-8'):
+        pass
     listener.on_post_save_async(view)
     listener.on_pre_save(view)
     listener.on_post_save_async(view)
-    assert log.read_text() == 'hook open {0}\nhook create {0}\nhook save {0}\n'.format(path)
+    assert not log.exists()
+    run_hooks(plugin)
+    assert log.read_text() == 'hook open {0}\nhook create {0}\nhook save {0}\n'.format(view.path)
     assert not view.status
 
 
-def test_unsaved_buffer_is_ignored(listener):
+def test_unsaved_buffer_is_ignored(plugin, listener):
     view = View(None, '/nothing')
     listener.on_load_async(view)
     listener.on_pre_save(view)
     listener.on_post_save_async(view)
-    assert not view.status
+    assert plugin.jobs.empty()
 
 
-def test_failed_push_stays_in_the_status_bar(listener, tmp_path, write_script, capsys):
+def test_failed_push_stays_in_the_status_bar(plugin, listener, tmp_path, write_script, capsys):
     command = tmp_path / 'beam'
     view = View(str(tmp_path / 'a.txt'), str(command))
     listener.on_post_save_async(view)
+    run_hooks(plugin)
     assert 'cannot run' in capsys.readouterr().out
     assert 'not pushed' in view.status['beam']
 
     write_script(command, '#!/bin/sh\necho newer >&2\n[ "$2" = open ]\n')
     listener.on_load_async(view)
+    run_hooks(plugin)
     assert 'not pushed' in view.status['beam']
     listener.on_post_save_async(view)
+    run_hooks(plugin)
     assert 'newer' in capsys.readouterr().out
     assert 'not pushed' in view.status['beam']
 
     write_script(command, '#!/bin/sh\n')
     listener.on_post_save_async(view)
+    run_hooks(plugin)
     assert not view.status
+
+
+def test_hooks_run_on_a_thread_until_the_plugin_is_unloaded(plugin, listener, view, log):
+    before = set(threading.enumerate())
+    plugin.plugin_loaded()
+    (thread,) = set(threading.enumerate()) - before
+    listener.on_load_async(view)
+    listener.on_post_save_async(view)
+    plugin.plugin_unloaded()
+    thread.join(30)
+    assert not thread.is_alive()
+    assert log.read_text() == 'hook open {0}\nhook save {0}\n'.format(view.path)
+
+
+def test_an_error_in_a_hook_does_not_stop_the_next_ones(plugin, listener, view, log, capsys):
+    broken = View(view.path, view.command)
+    broken.erase_status = None
+    listener.on_post_save_async(broken)
+    listener.on_post_save_async(view)
+    run_hooks(plugin)
+    assert 'TypeError' in capsys.readouterr().err
+    assert log.read_text() == 'hook save {0}\nhook save {0}\n'.format(view.path)
 
 
 def test_pull_and_push_the_folders_of_the_window(plugin):
